@@ -336,3 +336,10 @@ tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
   main.timeview{display:flex;flex-direction:column}
   main.timeview .summary{order:-1}
 }
+
+/* Abfahrts- und Ankunftsort an der Stempeluhr */
+.placewrap{width:100%;max-width:340px;text-align:left}
+.placerow{display:flex;gap:8px;align-items:flex-start}
+.placerow .placefld{flex:1;margin:0}
+.placerow .placefld input{min-height:48px;font-size:16px}
+.gpsbtn{white-space:nowrap;min-height:48px}

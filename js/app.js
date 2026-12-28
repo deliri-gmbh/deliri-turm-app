@@ -680,12 +680,36 @@
   const PLACES_KEY = 'deliri-places';
   const recentPlaces = () => { try { return JSON.parse(localStorage.getItem(PLACES_KEY)) || []; } catch (e) { return []; } };
   const rememberPlace = pl => { try { const l = recentPlaces().filter(x => x.label !== pl.label); l.unshift(pl); localStorage.setItem(PLACES_KEY, JSON.stringify(l.slice(0, 8))); } catch (e) {} };
+  // Zuletzt benutzter Ort, als Vorschlag beim Losfahren
+  const lastPlace = () => (recentPlaces()[0] || {}).label || '';
+  function placeOf(f) {
+    const p = f.properties || {};
+    const label = [p.name, [p.street, p.housenumber].filter(Boolean).join(' '), [p.postcode, p.city || p.town || p.village].filter(Boolean).join(' ')].filter((x, i, a) => x && a.indexOf(x) === i).join(', ') + (p.countrycode && p.countrycode !== 'AT' ? ' (' + p.countrycode + ')' : '');
+    return { label, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: (p.countrycode || 'AT').toUpperCase() };
+  }
   async function searchPlaces(q) {
     const r = await fetch('https://photon.komoot.io/api/?limit=6&lang=de&lat=47.6&lon=14.1&q=' + encodeURIComponent(q));
     const j = await r.json();
-    return (j.features || []).map(f => { const p = f.properties || {};
-      const label = [p.name, [p.street, p.housenumber].filter(Boolean).join(' '), [p.postcode, p.city || p.town || p.village].filter(Boolean).join(' ')].filter((x, i, a) => x && a.indexOf(x) === i).join(', ') + (p.countrycode && p.countrycode !== 'AT' ? ' (' + p.countrycode + ')' : '');
-      return { label, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: (p.countrycode || 'AT').toUpperCase() }; });
+    return (j.features || []).map(placeOf);
+  }
+  // Standort des Handys holen und in ein Ortsfeld schreiben
+  async function gpsInto(input) {
+    if (!navigator.geolocation) throw new Error('Dieses Gerät gibt den Standort nicht her.');
+    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }));
+    const { latitude: lat, longitude: lon } = pos.coords;
+    let pl = { label: dec(lat, 5) + ', ' + dec(lon, 5), lat, lon, cc: 'AT' };
+    try {
+      const r = await fetch(`https://photon.komoot.io/reverse?lang=de&lat=${lat}&lon=${lon}`);
+      const j = await r.json();
+      if (j.features && j.features.length) pl = { ...placeOf(j.features[0]), lat, lon };
+    } catch (e) {}
+    input.value = pl.label; Object.assign(input.dataset, { lat: pl.lat, lon: pl.lon, cc: pl.cc });
+    rememberPlace(pl); return pl;
+  }
+  async function coordsOfText(t) {
+    const l = await searchPlaces(String(t || '').trim());
+    if (!l.length) throw new Error('Ort nicht gefunden');
+    return l[0];
   }
   function placeInput(input, box, onPick) {
     let tmr, seq = 0;
@@ -864,6 +888,12 @@
             const onPause = running && running.pause_started;
             const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>
               <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : '')}</div>`;
+            const ortfeld = (id, label, wert) => `<div class="sitepick placewrap">
+                <span class="fldlabel">${label}</span>
+                <div class="placerow">
+                  <label class="fld placefld"><input id="${id}" autocomplete="off" placeholder="Adresse oder Ort" value="${esc(wert || '')}"><div class="sugg" id="sg-${id}" hidden></div></label>
+                  <button type="button" class="ghost gpsbtn" id="${id}-gps" title="Mein Standort">◎ Standort</button>
+                </div></div>`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
             if (old) return `<div class="bigwrap">
@@ -875,8 +905,9 @@
             if (st === 'anreise') return `<div class="bigwrap">
                 <div class="eyebrow">Arbeitsweg läuft seit ${esc(running.travel_started)}</div>
                 ${big('c-arrive', '', 'Arbeit', 'starten')}
-                <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h</div>
+                <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h${running.from_place ? ' · ab ' + esc(running.from_place) : ''}</div>
                 ${pick}
+                ${ortfeld('c-to', 'Wo bist du angekommen?', running.to_place)}
               </div>`;
 
             if (st === 'abreise') return `<div class="bigwrap">
@@ -907,6 +938,7 @@
                 <div class="eyebrow">${wd(today())}, ${nowHM()} Uhr</div>
                 ${big('c-travel', '', 'Arbeitsweg', 'starten')}
                 ${pick}
+                ${ortfeld('c-from', 'Von wo fährst du los?', lastPlace())}
                 <div class="clockbtns"><button type="button" class="ghost" id="c-start">Ohne Anfahrt direkt Arbeit starten</button></div>
               </div>`;
           })()}
@@ -1024,9 +1056,32 @@
     // Stempeluhr
     const siteDest = tid => { const t = towers.find(x => x.id === tid); return t ? { to_place: t.address || (t.name + ', ' + t.park) } : {}; };
     const actVal = n => { const r = document.querySelector(`input[name="${n}"]:checked`); return r ? r.value : null; };
+    ['c-from', 'c-to'].forEach(id => {
+      if (!$(id)) return;
+      placeInput($(id), $('sg-' + id));
+      $(id + '-gps').onclick = () => safe(async () => {
+        const b = $(id + '-gps'); const alt = b.textContent; b.disabled = true; b.textContent = 'Suche …';
+        try { await gpsInto($(id)); } finally { b.disabled = false; b.textContent = alt; }
+      });
+    });
+    // Kilometer im Hintergrund nachtragen, damit schlechtes Netz das Stempeln nie aufhält
+    const kmNach = async (id, von, nach) => {
+      try {
+        if (!von || !nach) return;
+        const [a, b] = await Promise.all([coordsOfText(von), coordsOfText(nach)]);
+        const r = await routeKm(a, b);
+        await S.saveTime({ id, km: Math.round(r.km), to_country: b.cc || 'AT' });
+      } catch (e) {}
+    };
     if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
-    if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid) }); toast('Anreise gestartet ' + nowHM()); reload(); });
-    if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => { await S.saveTime({ id: running.id, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM() }); toast('Angekommen. Arbeit gestartet ' + nowHM()); reload(); });
+    if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: $('c-from').value.trim() || null }); toast('Anreise gestartet ' + nowHM()); reload(); });
+    if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => {
+      const ziel = $('c-to') ? $('c-to').value.trim() : '';
+      await S.saveTime({ id: running.id, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM(), to_place: ziel || running.to_place || null });
+      toast('Angekommen. Arbeit gestartet ' + nowHM());
+      await kmNach(running.id, running.from_place, ziel || running.to_place);
+      reload();
+    });
     if (running) document.querySelectorAll('input[name="c-act"]').forEach(r => r.onchange = () => safe(async () => {
       await S.saveTime({ id: running.id, activity: actVal('c-act') });
       toast('Arbeit: ' + ACTIVITIES[actVal('c-act')]); reload();
@@ -1036,7 +1091,12 @@
       await S.saveTime({ id: running.id, tower_id: tid, ...siteDest(tid) });
       toast(tid ? 'Baustelle geändert' : 'Baustelle entfernt'); reload();
     });
-    if ($('c-home')) $('c-home').onclick = () => safe(async () => { await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null }); toast('Abreise beendet ' + nowHM() + '. Fahrzeit gespeichert.'); reload(); });
+    if ($('c-home')) $('c-home').onclick = () => safe(async () => {
+      const hin = +running.km || 0;
+      await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, ...(hin ? { km: hin * 2 } : {}) });
+      toast('Heimweg beendet ' + nowHM() + '. Fahrzeit gespeichert' + (hin ? ', Rückfahrt dazugerechnet.' : '.'));
+      reload();
+    });
     if ($('c-pause')) $('c-pause').onclick = () => safe(async () => { await S.saveTime({ id: running.id, pause_started: nowHM() }); reload(); });
     if ($('c-pause-end')) $('c-pause-end').onclick = () => safe(async () => {
       let q = toMin(nowHM()) - toMin(running.pause_started); if (q < 0) q += 1440;
