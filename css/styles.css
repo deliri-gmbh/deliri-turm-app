@@ -343,3 +343,24 @@ tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
 .placerow .placefld{flex:1;margin:0}
 .placerow .placefld input{min-height:48px;font-size:16px}
 .gpsbtn{white-space:nowrap;min-height:48px}
+
+/* ---- UX Regelwerk: Schriftgroessen und Touchflaechen (nur Bildschirm) ---- */
+@media screen{
+  /* Regel 2: Inhalte mindestens 17 px, Nebeninfos mindestens 15 px */
+  body{font-size:17px}
+  .small,.fld,.dlist span,.kv dt,.ghost.small,.sub,.demo,.num,table.rep,table.mx{font-size:15px}
+  .prog,.eyebrow,.kpi span,table.mx th{font-size:14px}
+  .pill,.ref,.who,.badge{font-size:14px}
+  .clocknote,.quicksum{font-size:15px}
+
+  /* Regel 1: Touchflaechen 60 px, nie unter 44, dazwischen 24 px Luft */
+  .primary,.ghost{min-height:60px}
+  .fld input,.fld select,.fld textarea,.fld input[type=time]{min-height:60px;font-size:17px}
+  .crewchip span{min-height:60px;padding:8px 18px}
+  .placerow .placefld input,.sitepick select{min-height:60px;font-size:17px}
+  .ghost.small{min-height:44px;padding:8px 14px}
+  .clockbtns,.actpick,.quickbtns,.placerow{gap:24px}
+  .quickfields{gap:24px 16px}
+  .bigwrap{gap:24px}
+  .crewchips,.kindpick{gap:24px 12px}
+}
