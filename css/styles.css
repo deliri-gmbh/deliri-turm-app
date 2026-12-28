@@ -224,7 +224,22 @@ table.rep tr.sub td{color:var(--muted);font-size:12px;border-bottom:1px solid va
 .kindpick{display:flex;flex-wrap:wrap;gap:8px}
 #f-time[data-kind=arbeit] .only-abs,#f-time[data-kind=abs] .only-work{display:none!important}
 .startvals .three{width:100%}
-.clock{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px;border-top:4px solid var(--yellow)}
+.clock{border-top:4px solid var(--yellow)}
+/* Stempeluhr: ein grosser runder Knopf mit dem naechsten Schritt */
+.bigwrap{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.bigwrap .eyebrow.bad{color:var(--bad,#c0392b)}
+.bigbtn{width:232px;height:232px;border-radius:50%;border:0;background:var(--yellow);color:var(--navy);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:16px;
+  cursor:pointer;box-shadow:0 7px 0 #d2a800;transition:transform .06s,box-shadow .06s;-webkit-tap-highlight-color:transparent}
+.bigbtn:active{transform:translateY(4px);box-shadow:0 3px 0 #d2a800}
+.bigbtn .bl1{font-family:var(--f-head);font-weight:800;font-size:30px;line-height:1.02;text-transform:uppercase}
+.bigbtn .bl2{font-size:15px;font-weight:500;opacity:.78;line-height:1.2}
+.bigbtn.stop{background:var(--navy);color:#fff;box-shadow:0 7px 0 #060d1c}
+.bigbtn.stop:active{box-shadow:0 3px 0 #060d1c}
+.clocknote{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sitepick{width:100%;max-width:340px;text-align:left}
+.sitepick select{min-height:48px;font-size:16px}
+@media (max-width:360px){.bigbtn{width:200px;height:200px}.bigbtn .bl1{font-size:26px}}
 .clockbig{font-family:var(--f-head);font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;margin:4px 0}
 .clockbig .muted{font-size:18px;font-weight:600}
 .clockbtns{display:flex;gap:8px;flex-wrap:wrap}

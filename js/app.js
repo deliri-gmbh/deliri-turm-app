@@ -68,7 +68,7 @@
     ${S.mode === 'demo' ? `<div class="demo wrap">Demo-Modus: Daten bleiben nur auf diesem Gerät. Für das Team Supabase einrichten (siehe Anleitung).</div>` : ''}`;
   }
   function topnav(active) {
-    const items = [['tuerme', '#/', 'Baustellen'], ['zeit', '#/zeit', 'Meine Zeit']];
+    const items = [['zeit', '#/', 'Meine Zeit'], ['tuerme', '#/baustellen', 'Baustellen']];
     if (S.user()?.isAdmin) items.push(['team', '#/team', 'Team']);
     return `<nav class="tabs wrap mainnav">${items.map(([k, href, l]) => `<a href="${href}" aria-selected="${k === active}">${l}</a>`).join('')}</nav>`;
   }
@@ -151,7 +151,7 @@
   async function viewNew() {
     const towers = await S.listTowers();
     const parks = [...new Set(towers.map(t => t.park))];
-    app.innerHTML = header('<div class="sub">Neue Baustelle</div>', '#/') + `
+    app.innerHTML = header('<div class="sub">Neue Baustelle</div>', '#/baustellen') + `
     <main class="wrap narrow"><form class="card" id="f-new" data-kind="turm">
       <div class="kindpick" role="group" aria-label="Art der Baustelle">
         <label class="crewchip"><input type="radio" name="n-kind" value="turm" checked><span>Windkraft-Turm (mit Checkliste)</span></label>
@@ -191,7 +191,7 @@
   async function viewTower(id, tab) {
     unsub();
     const tower = await S.getTower(id);
-    if (!tower) { app.innerHTML = header('<div class="sub">Nicht gefunden</div>', '#/') + '<main class="wrap"><p>Diesen Turm gibt es nicht mehr.</p></main>'; return; }
+    if (!tower) { app.innerHTML = header('<div class="sub">Nicht gefunden</div>', '#/baustellen') + '<main class="wrap"><p>Diesen Turm gibt es nicht mehr.</p></main>'; return; }
     const tpl = T[tower.tower_type];
     const [checks, signoffs, defects] = await Promise.all([S.getChecks(id), S.getSignoffs(id), S.listDefects({ towerId: id })]);
     const pr = progressOf(tower, checks);
@@ -200,7 +200,7 @@
       : [['tag', 'Tag', ''], ['maengel', 'Mängel', openDef ? String(openDef) : ''], ['info', 'Info', '']];
     if (!tpl && (tab === 'wls' || tab === 'fin')) tab = 'tag';
 
-    app.innerHTML = header(`<div class="sub">${esc(tower.park)}</div><div class="brand sm">${esc(tower.name)}</div>`, '#/') + `
+    app.innerHTML = header(`<div class="sub">${esc(tower.park)}</div><div class="brand sm">${esc(tower.name)}</div>`, '#/baustellen') + `
       <nav class="tabs wrap" role="tablist">${tabs.map(([k, l, b]) => `<a role="tab" href="#/t/${id}/${k}" aria-selected="${tab === k}">${l}${b ? `<span class="badge${k === 'maengel' ? ' bad' : ''}">${b}</span>` : ''}</a>`).join('')}</nav>
       <main class="wrap" id="tv"></main>`;
     bindLogout();
@@ -386,7 +386,7 @@
     let armed = false;
     document.getElementById('b-del').onclick = e => {
       if (!armed) { armed = true; e.target.textContent = 'Wirklich löschen? Nochmal tippen'; document.getElementById('del-hint').textContent = 'Löscht Turm, Häkchen, Unterschriften und Mängel endgültig.'; setTimeout(() => { armed = false; e.target.textContent = 'Turm löschen'; document.getElementById('del-hint').textContent = ''; }, 5000); return; }
-      safe(async () => { await S.deleteTower(tower.id); location.hash = '#/'; });
+      safe(async () => { await S.deleteTower(tower.id); location.hash = '#/baustellen'; });
     };
   }
 
@@ -536,7 +536,7 @@
       `Mannstunden gesamt: ${h(totWork)} · davon Regie: ${h(totRegie)} · Auftrag: ${h(Math.max(0, totWork - totRegie))}`
     ].join('\n');
 
-    app.innerHTML = `<div class="noprint">${header('<div class="sub">Tagesbericht</div><div class="brand sm">' + esc(park) + '</div>', '#/')}</div>
+    app.innerHTML = `<div class="noprint">${header('<div class="sub">Tagesbericht</div><div class="brand sm">' + esc(park) + '</div>', '#/baustellen')}</div>
       <main class="wrap report">
         <div class="row between noprint wrapgap">
           <div class="row"><a class="ghost small" href="#/tag/${shiftDay(date, -1)}/${encodeURIComponent(park)}" aria-label="Vortag">‹</a>
@@ -822,7 +822,7 @@
       suggestions = wl.filter(w => (w.crew || []).includes(pid) && !entries.some(e => e.work_date === w.work_date && e.tower_id === w.tower_id));
     }
 
-    const back = self ? '#/' : '#/team/' + month;
+    const back = self ? null : '#/team/' + month;
     const editable = !locked;
     const towerOpts = sel => `<option value="">Keine Baustelle</option>${towers.filter(t => t.status !== 'abgeschlossen' || t.id === sel).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.park + ' · ' + t.name)}</option>`).join('')}`;
     const running = self ? open[0] : null;
@@ -850,25 +850,57 @@
     app.innerHTML = `<div class="noprint">${header(`<div class="sub">${self ? 'Meine Zeit' : 'Arbeitszeit'}</div><div class="brand sm">${esc(person.name)}</div>`, back)}${self ? topnav('zeit') : ''}</div>
       <main class="wrap timeview">
         ${self && !printMode ? `<section class="card clock">
-          ${running ? (() => {
-              const st = clockState(running), site = running.tower_id ? ' · ' + esc(tName(running.tower_id)) : '', old = running.work_date !== today();
-              if (st === 'anreise') return `<div><div class="eyebrow">Anreise läuft</div><div class="clockbig">${esc(running.travel_started)} <span class="muted">seit</span></div>
-                  <div class="muted small">${old ? '⚠ Gestartet am ' + fmtDay(running.work_date) + '. ' : ''}Fahrzeit bisher ${hm(travelSoFar(running))} h${site}</div></div>
-                <div class="clockbtns"><button type="button" class="primary" id="c-arrive">Angekommen, Arbeit starten</button>${old ? `<button type="button" class="ghost" data-edit="${running.id}">Nachtragen</button>` : ''}</div>`;
-              if (st === 'abreise') return `<div><div class="eyebrow">Abreise läuft</div><div class="clockbig">${esc(running.travel_started)} <span class="muted">seit</span></div>
-                  <div class="muted small">Arbeit ${esc(running.start_time || '')}–${esc(running.end_time)} · Fahrzeit bisher ${hm(travelSoFar(running))} h${site}</div></div>
-                <div class="clockbtns"><button type="button" class="primary dark" id="c-home">Angekommen, Abreise beenden</button></div>`;
-              return `<div><div class="eyebrow">${running.pause_started ? 'Pause seit ' + esc(running.pause_started) : 'Arbeit läuft'}</div>
-                  <div class="clockbig">${esc(running.start_time)} <span class="muted">seit</span></div>
-                  <div class="muted small">${old ? '⚠ Gestartet am ' + fmtDay(running.work_date) + '. Bitte Endzeit nachtragen.' : 'Bisher ' + hm(workMin(running)) + ' h'}${running.travel_min ? ' · Anreise ' + hm(running.travel_min) + ' h' : ''}${site}</div></div>
+          ${(() => {
+            const st = running ? clockState(running) : 'frei';
+            const old = running && running.work_date !== today();
+            const onPause = running && running.pause_started;
+            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>`;
+            const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
+
+            if (old) return `<div class="bigwrap">
+                <div class="eyebrow bad">Noch nicht beendet</div>
+                <button type="button" class="bigbtn stop" data-edit="${running.id}"><span class="bl1">Nachtragen</span><span class="bl2">vom ${fmtDay(running.work_date)}</span></button>
+                <div class="clocknote">Der Eintrag vom ${fmtDay(running.work_date)} läuft noch. Bitte Endzeit eintragen.</div>
+              </div>`;
+
+            if (st === 'anreise') return `<div class="bigwrap">
+                <div class="eyebrow">Arbeitsweg läuft seit ${esc(running.travel_started)}</div>
+                ${big('c-arrive', '', 'Angekommen', 'Arbeit startet')}
+                <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h</div>
+                ${pick}
+              </div>`;
+
+            if (st === 'abreise') return `<div class="bigwrap">
+                <div class="eyebrow">Heimweg läuft seit ${esc(running.travel_started)}</div>
+                ${big('c-home', 'stop', 'Angekommen', 'Heimweg beenden')}
+                <div class="clocknote">Arbeit ${esc(running.start_time || '')}–${esc(running.end_time)} · Fahrzeit bisher ${hm(travelSoFar(running))} h</div>
+              </div>`;
+
+            if (onPause) return `<div class="bigwrap">
+                <div class="eyebrow">Pause seit ${esc(running.pause_started)}</div>
+                ${big('c-pause-end', '', 'Weiter', 'Pause beenden')}
+                <div class="clocknote">Arbeit seit ${esc(running.start_time)} · bisher ${hm(workMin(running))} h</div>
+                ${pick}
+              </div>`;
+
+            if (st === 'arbeit') return `<div class="bigwrap">
+                <div class="eyebrow">Arbeit läuft seit ${esc(running.start_time)}</div>
+                ${big('c-stop-travel', 'stop', 'Feierabend', 'beenden + Heimweg')}
+                <div class="clocknote">Bisher ${hm(workMin(running))} h${running.travel_min ? ' · Anfahrt ' + hm(running.travel_min) + ' h' : ''}</div>
+                ${pick}
                 <div class="clockbtns">
-                  ${!old ? (running.pause_started ? `<button type="button" class="primary" id="c-pause-end">Pause beenden</button>` : `<button type="button" class="ghost" id="c-pause">Pause starten</button>`) : ''}
-                  ${!old ? `<button type="button" class="ghost" id="c-stop">Arbeit beenden</button><button type="button" class="primary dark" id="c-stop-travel">Arbeit beenden, Abreise starten</button>` : `<button type="button" class="ghost" data-edit="${running.id}">Endzeit nachtragen</button>`}
-                </div>`;
-            })()
-          : `<div><div class="eyebrow">Stempeluhr</div><div class="clockbig">${nowHM()}</div>
-              <label class="fld small">Baustelle<select id="c-tower">${towerOpts('')}</select></label></div>
-            <div class="clockbtns"><button type="button" class="ghost" id="c-travel">Anreise starten</button><button type="button" class="primary" id="c-start">Arbeit starten</button></div>`}
+                  <button type="button" class="ghost" id="c-pause">Pause starten</button>
+                  <button type="button" class="ghost" id="c-stop">Nur Arbeit beenden</button>
+                </div>
+              </div>`;
+
+            return `<div class="bigwrap">
+                <div class="eyebrow">${wd(today())}, ${nowHM()} Uhr</div>
+                ${big('c-travel', '', 'Arbeitsweg', 'starten')}
+                ${pick}
+                <div class="clockbtns"><button type="button" class="ghost" id="c-start">Ohne Anfahrt direkt Arbeit starten</button></div>
+              </div>`;
+          })()}
         </section>` : ''}
 
         ${suggestions.length && !printMode ? `<section class="card sec note">
@@ -980,6 +1012,11 @@
     if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
     if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, trip: !!tid, ...siteDest(tid) }); toast('Anreise gestartet ' + nowHM()); reload(); });
     if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => { await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM() }); toast('Angekommen. Arbeit gestartet ' + nowHM()); reload(); });
+    if ($('c-tower') && running) $('c-tower').onchange = () => safe(async () => {
+      const tid = $('c-tower').value || null;
+      await S.saveTime({ id: running.id, tower_id: tid, ...siteDest(tid) });
+      toast(tid ? 'Baustelle geändert' : 'Baustelle entfernt'); reload();
+    });
     if ($('c-home')) $('c-home').onclick = () => safe(async () => { await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null }); toast('Abreise beendet ' + nowHM() + '. Fahrzeit gespeichert.'); reload(); });
     if ($('c-pause')) $('c-pause').onclick = () => safe(async () => { await S.saveTime({ id: running.id, pause_started: nowHM() }); reload(); });
     if ($('c-pause-end')) $('c-pause-end').onclick = () => safe(async () => {
@@ -1421,7 +1458,8 @@
       else if (parts[0] === 'team' && parts[1] === 'heute') await viewToday();
       else if (parts[0] === 'team' && parts[1] === 'regie') await viewRegie(parts[2] || null, parts[3] === 'druck', parts[4] ? decodeURIComponent(parts[4]) : '');
       else if (parts[0] === 'team') await viewTeam(parts[1] || null, parts[2] === 'druck');
-      else await viewHome();
+      else if (parts[0] === 'baustellen') await viewHome();
+      else await viewTime(null, null, false);
     } catch (e) { console.error(e); app.innerHTML = header('<div class="sub">Fehler</div>', '#/') + `<main class="wrap"><div class="card"><p><b>Daten konnten nicht geladen werden.</b></p><p class="muted">${esc(e.message || e)}</p><p>Internetverbindung prüfen und Seite neu laden.</p></div></main>`; }
     window.scrollTo(0, 0);
   }
