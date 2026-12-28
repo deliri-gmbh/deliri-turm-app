@@ -886,14 +886,15 @@
             const st = running ? clockState(running) : 'frei';
             const old = running && running.work_date !== today();
             const onPause = running && running.pause_started;
-            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>
-              <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : '')}</div>`;
             const ortfeld = (id, label, wert) => `<div class="sitepick placewrap">
                 <span class="fldlabel">${label}</span>
                 <div class="placerow">
                   <label class="fld placefld"><input id="${id}" autocomplete="off" placeholder="Adresse oder Ort" value="${esc(wert || '')}"><div class="sugg" id="sg-${id}" hidden></div></label>
                   <button type="button" class="ghost gpsbtn" id="${id}-gps" title="Mein Standort">◎ Standort</button>
                 </div></div>`;
+            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>
+              <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : '')}</div>
+              ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : lastPlace())}`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
             if (old) return `<div class="bigwrap">
@@ -937,7 +938,6 @@
                 <div class="eyebrow">${wd(today())}, ${nowHM()} Uhr</div>
                 ${big('c-travel', '', 'Arbeitsweg', 'starten')}
                 ${pick}
-                ${ortfeld('c-from', 'Von wo bist du gestartet?', lastPlace())}
                 <div class="clockbtns"><button type="button" class="ghost" id="c-start">Ohne Anfahrt direkt Arbeit starten</button></div>
               </div>`;
           })()}
@@ -1055,12 +1055,16 @@
     // Stempeluhr
     const siteDest = tid => { const t = towers.find(x => x.id === tid); return t ? { to_place: t.address || (t.name + ', ' + t.park) } : {}; };
     const actVal = n => { const r = document.querySelector(`input[name="${n}"]:checked`); return r ? r.value : null; };
+    const startOrtSichern = () => { if (!running || !$('c-from')) return; safe(async () => {
+      await S.saveTime({ id: running.id, from_place: $('c-from').value.trim() || null }); toast('Startort gespeichert');
+    }); };
     ['c-from'].forEach(id => {
       if (!$(id)) return;
-      placeInput($(id), $('sg-' + id));
+      placeInput($(id), $('sg-' + id), () => startOrtSichern());
+      $(id).onchange = startOrtSichern;
       $(id + '-gps').onclick = () => safe(async () => {
         const b = $(id + '-gps'); const alt = b.textContent; b.disabled = true; b.textContent = 'Suche …';
-        try { await gpsInto($(id)); } finally { b.disabled = false; b.textContent = alt; }
+        try { await gpsInto($(id)); startOrtSichern(); } finally { b.disabled = false; b.textContent = alt; }
       });
     });
     // Kilometer im Hintergrund nachtragen, damit schlechtes Netz das Stempeln nie aufhält
