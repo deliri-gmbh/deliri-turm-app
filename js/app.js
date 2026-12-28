@@ -569,6 +569,8 @@
   // ---------- Arbeitszeit: Helfer ----------
   const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const toMin = t => { const [a, b] = String(t || '0:0').split(':').map(Number); return a * 60 + b; };
+  // Minuten seit Mitternacht zurück in HH:MM für die Zeitfelder
+  const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m) % 60).padStart(2, '0');
   const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
   const shiftMonth = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
   const monthLabel = m => new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 15).toLocaleDateString('de-AT', { month: 'long', year: 'numeric' });
@@ -1115,7 +1117,52 @@
       }).finally(() => { if ($('t-routeinfo').textContent === 'Berechne …') $('t-routeinfo').textContent = ''; });
       document.querySelectorAll('[data-alh]').forEach(i => i.addEventListener('input', () => { const c = document.querySelector(`[data-al="${i.dataset.alh}"]`); if (c && i.value) c.checked = true; }));
     }
-    document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => fill(entries.find(e => e.id === b.dataset.edit) || open.find(e => e.id === b.dataset.edit)));
+    const findEntry = id => entries.find(e => e.id === id) || open.find(e => e.id === id);
+    document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+      const e = findEntry(b.dataset.edit);
+      if (!e) return;
+      const tr = b.closest('tr');
+      // Abwesenheiten und alles ausserhalb der Tabelle gehen weiter ins grosse Formular
+      if (!tr || ABSENT(e.kind)) return fill(e);
+      const offen = document.querySelector('tr.quickrow');
+      if (offen) { const war = offen.dataset.for; offen.remove(); if (war === e.id) return; }
+      const row = document.createElement('tr');
+      row.className = 'quickrow'; row.dataset.for = e.id;
+      row.innerHTML = `<td colspan="${cols}"><div class="quickwrap">
+        <div class="quickfields">
+          <label class="fld small">Anreise (h)<input type="number" step="0.25" min="0" id="q-travel" value="${dec((+e.travel_min || 0) / 60, 2)}"></label>
+          <label class="fld small">Arbeit von<input type="time" id="q-start" value="${esc(e.start_time || '')}"></label>
+          <label class="fld small">bis<input type="time" id="q-end" value="${esc(e.end_time || '')}"></label>
+          <label class="fld small">Pause (min)<input type="number" step="5" min="0" id="q-pause" value="${+e.pause_min || 0}"></label>
+        </div>
+        <div class="quickfoot">
+          <span class="quicksum" id="q-sum"></span>
+          <span class="quickbtns">
+            <button type="button" class="ghost small" id="q-more">Alles ändern</button>
+            <button type="button" class="primary small" id="q-save">Speichern</button>
+          </span>
+        </div></div></td>`;
+      tr.after(row);
+      const num = id => +String($(id).value).replace(',', '.') || 0;
+      // Der Umschaltpunkt zwischen Anreise und Arbeit verschiebt sich: kuerzere Anreise heisst frueherer Arbeitsbeginn
+      const anfang = e.start_time ? toMin(e.start_time) - (+e.travel_min || 0) : null;
+      const summe = () => {
+        const w = $('q-start').value && $('q-end').value ? Math.max(0, workMin({ start_time: $('q-start').value, end_time: $('q-end').value, pause_min: num('q-pause') })) : 0;
+        $('q-sum').textContent = `Arbeit ${hm(w)} h · Anreise ${hm(Math.round(num('q-travel') * 60))} h · gesamt ${hm(w + Math.round(num('q-travel') * 60))} h`;
+      };
+      $('q-travel').onchange = () => {
+        if (anfang !== null) { let m = anfang + Math.round(num('q-travel') * 60); if (m < 0) m += 1440; $('q-start').value = hhmm(m % 1440); }
+        summe();
+      };
+      ['q-start', 'q-end', 'q-pause'].forEach(id => { $(id).oninput = summe; });
+      summe();
+      $('q-more').onclick = () => { row.remove(); fill(e); };
+      $('q-save').onclick = () => safe(async () => {
+        await S.saveTime({ id: e.id, start_time: $('q-start').value || null, end_time: $('q-end').value || null,
+          pause_min: num('q-pause'), travel_min: Math.round(num('q-travel') * 60) });
+        toast('Zeiten geändert'); reload();
+      });
+    });
     document.querySelectorAll('[data-del]').forEach(b => twoTap(b, 'Löschen', () => safe(async () => { await S.deleteTime(b.dataset.del); reload(); })));
     document.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { const w = suggestions[+b.dataset.sug]; fill({ kind: 'arbeit', work_date: w.work_date, start_time: w.start_time, end_time: w.end_time, pause_min: w.pause_min, tower_id: w.tower_id, travel_min: 0 }); });
 

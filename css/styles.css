@@ -321,3 +321,12 @@ table.timetbl td:first-child,table.teamtbl td:first-child{width:auto;text-align:
 .actpick .crewchip{flex:1 1 auto}
 .bigwrap .actpick{justify-content:center}
 .pill.k-act{background:var(--blue);color:#fff}
+
+/* Schnellkorrektur direkt in der Tagesliste */
+tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
+.quickwrap{display:flex;flex-direction:column;gap:10px;padding:4px 0}
+.quickfields{display:flex;flex-wrap:wrap;gap:10px}
+.quickfields .fld{flex:1 1 120px;margin:0}
+.quickfoot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.quicksum{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.quickbtns{display:flex;gap:8px}
