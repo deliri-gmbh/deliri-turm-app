@@ -1150,7 +1150,7 @@
         const w = $('q-start').value && $('q-end').value ? Math.max(0, workMin({ start_time: $('q-start').value, end_time: $('q-end').value, pause_min: num('q-pause') })) : 0;
         $('q-sum').textContent = `Arbeit ${hm(w)} h · Anreise ${hm(Math.round(num('q-travel') * 60))} h · gesamt ${hm(w + Math.round(num('q-travel') * 60))} h`;
       };
-      $('q-travel').onchange = () => {
+      $('q-travel').oninput = () => {
         if (anfang !== null) { let m = anfang + Math.round(num('q-travel') * 60); if (m < 0) m += 1440; $('q-start').value = hhmm(m % 1440); }
         summe();
       };
