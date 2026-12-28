@@ -364,3 +364,5 @@ tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
   .bigwrap{gap:24px}
   .crewchips,.kindpick{gap:24px 12px}
 }
+.bigfld{max-width:320px;margin-inline:auto;text-align:center}
+.bigfld input[type=time]{text-align:center;font-family:var(--f-mono);font-size:22px}

@@ -902,11 +902,21 @@
               ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : (lp.from_place || lastPlace()))}`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
-            if (old) return `<div class="bigwrap">
+            if (old) {
+              if (clockState(running) === 'arbeit') return `<div class="bigwrap">
+                <div class="eyebrow bad">Noch nicht beendet</div>
+                <label class="fld sitepick bigfld">Wann hast du am ${fmtDay(running.work_date)} aufgehört?<input type="time" id="c-oldend" step="300"></label>
+                ${big('c-endold', 'stop', 'Tag abschließen', 'Endzeit eintragen')}
+                <div class="clocknote">Arbeit läuft seit ${esc(running.start_time)}. Sobald der Tag abgeschlossen ist, kannst du heute wieder starten.</div>
+                ${pick}
+              </div>`;
+              return `<div class="bigwrap">
                 <div class="eyebrow bad">Noch nicht beendet</div>
                 <button type="button" class="bigbtn stop" data-edit="${running.id}"><span class="bl1">Nachtragen</span><span class="bl2">vom ${fmtDay(running.work_date)}</span></button>
                 <div class="clocknote">Der Eintrag vom ${fmtDay(running.work_date)} läuft noch. Bitte Endzeit eintragen.</div>
+                ${pick}
               </div>`;
+            }
 
             if (st === 'anreise') return `<div class="bigwrap">
                 <div class="eyebrow">Arbeitsweg läuft seit ${esc(running.travel_started)}</div>
@@ -919,6 +929,7 @@
                 <div class="eyebrow">Heimweg läuft seit ${esc(running.travel_started)}</div>
                 ${big('c-home', 'stop', 'Angekommen', 'Heimweg beenden')}
                 <div class="clocknote">Arbeit ${esc(running.start_time || '')}–${esc(running.end_time)} · Fahrzeit bisher ${hm(travelSoFar(running))} h</div>
+                ${pick}
               </div>`;
 
             if (onPause) return `<div class="bigwrap">
@@ -1126,6 +1137,20 @@
       const hin = +running.km || 0;
       await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, ...(hin ? { km: hin * 2 } : {}) });
       toast('Heimweg beendet ' + nowHM() + '. Fahrzeit gespeichert' + (hin ? ', Rückfahrt dazugerechnet.' : '.'));
+      reload();
+    });
+    if ($('c-oldend')) $('c-oldend').oninput = () => {
+      const b = $('c-endold'); if (!b) return;
+      b.querySelector('.bl2').textContent = $('c-oldend').value ? fmtDay(running.work_date) + ' um ' + $('c-oldend').value : 'Endzeit eintragen';
+    };
+    if ($('c-endold')) $('c-endold').onclick = () => safe(async () => {
+      const v = $('c-oldend') ? $('c-oldend').value : '';
+      if (!v) { toast('Trage zuerst ein, wann du aufgehört hast.'); if ($('c-oldend')) $('c-oldend').focus(); return; }
+      const patch = { id: running.id, end_time: v };
+      if (running.pause_started) { let q = toMin(v) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
+      const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
+      await S.saveTime(patch);
+      toast(fmtDay(running.work_date) + ' abgeschlossen, Ende ' + v + (auto ? '. Pause auf 30 min ergänzt (Pflicht ab 6 h).' : '.'));
       reload();
     });
     if ($('c-pause')) $('c-pause').onclick = () => safe(async () => { await S.saveTime({ id: running.id, pause_started: nowHM() }); reload(); });
