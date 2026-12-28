@@ -905,9 +905,8 @@
             if (st === 'anreise') return `<div class="bigwrap">
                 <div class="eyebrow">Arbeitsweg läuft seit ${esc(running.travel_started)}</div>
                 ${big('c-arrive', '', 'Arbeit', 'starten')}
-                <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h${running.from_place ? ' · ab ' + esc(running.from_place) : ''}</div>
+                <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h${running.from_place ? ' · ab ' + esc(running.from_place) : ''}${running.to_place ? ' · Ziel ' + esc(running.to_place) : ''}</div>
                 ${pick}
-                ${ortfeld('c-to', 'Wo bist du angekommen?', running.to_place)}
               </div>`;
 
             if (st === 'abreise') return `<div class="bigwrap">
@@ -938,7 +937,7 @@
                 <div class="eyebrow">${wd(today())}, ${nowHM()} Uhr</div>
                 ${big('c-travel', '', 'Arbeitsweg', 'starten')}
                 ${pick}
-                ${ortfeld('c-from', 'Von wo fährst du los?', lastPlace())}
+                ${ortfeld('c-from', 'Von wo bist du gestartet?', lastPlace())}
                 <div class="clockbtns"><button type="button" class="ghost" id="c-start">Ohne Anfahrt direkt Arbeit starten</button></div>
               </div>`;
           })()}
@@ -1056,7 +1055,7 @@
     // Stempeluhr
     const siteDest = tid => { const t = towers.find(x => x.id === tid); return t ? { to_place: t.address || (t.name + ', ' + t.park) } : {}; };
     const actVal = n => { const r = document.querySelector(`input[name="${n}"]:checked`); return r ? r.value : null; };
-    ['c-from', 'c-to'].forEach(id => {
+    ['c-from'].forEach(id => {
       if (!$(id)) return;
       placeInput($(id), $('sg-' + id));
       $(id + '-gps').onclick = () => safe(async () => {
@@ -1076,10 +1075,12 @@
     if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
     if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: $('c-from').value.trim() || null }); toast('Anreise gestartet ' + nowHM()); reload(); });
     if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => {
-      const ziel = $('c-to') ? $('c-to').value.trim() : '';
-      await S.saveTime({ id: running.id, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM(), to_place: ziel || running.to_place || null });
+      // Ziel ist die Adresse der gewaehlten Baustelle, die ist ja hinterlegt
+      const tid = $('c-tower') ? ($('c-tower').value || null) : running.tower_id;
+      const ziel = siteDest(tid).to_place || running.to_place || null;
+      await S.saveTime({ id: running.id, tower_id: tid, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM(), to_place: ziel });
       toast('Angekommen. Arbeit gestartet ' + nowHM());
-      await kmNach(running.id, running.from_place, ziel || running.to_place);
+      await kmNach(running.id, running.from_place, ziel);
       reload();
     });
     if (running) document.querySelectorAll('input[name="c-act"]').forEach(r => r.onchange = () => safe(async () => {
