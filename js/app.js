@@ -604,7 +604,7 @@
   // ---------- Reisekosten: Sätze, Diäten, Orte ----------
   // Startwerte wie in ARTimer: Taggeld pro angefangene Stunde, max. 12 h je 24-h-Block; Zuschläge 50 % nachts (Mo bis Sa), 100 % Sonntag
   const DEFAULT_SETTINGS = {
-    km_rate: 0.5, diet_min_hours: 0, diet_max_hours: 12,
+    km_rate: 0.5, diet_min_hours: 0, diet_max_hours: 12, regie_rate: 75, regie_sun_pct: 50,
     countries: [
       { code: 'AT', name: 'Österreich', rate_h: 2.5, nacht: 17 }, { code: 'DE', name: 'Deutschland', rate_h: 2.95, nacht: 27.9 },
       { code: 'FR', name: 'Frankreich', rate_h: 2.73, nacht: 0 }, { code: 'IT', name: 'Italien', rate_h: 2.98, nacht: 27.9 },
@@ -1150,7 +1150,7 @@
       setTimeout(() => window.print(), 400); return;
     }
 
-    app.innerHTML = header('<div class="brand">DELIRI</div><div class="sub">Team</div>') + topnav('team') + `
+    app.innerHTML = header('<div class="brand">DELIRI</div><div class="sub">Team</div>') + topnav('team') + teamnav('monat', month) + `
       <main class="wrap">
         <div class="card daybar"><a class="ghost small" href="#/team/${shiftMonth(month, -1)}" aria-label="Vormonat">‹</a><b class="monthname">${esc(monthLabel(month))}</b><a class="ghost small" href="#/team/${shiftMonth(month, 1)}" aria-label="Nächster Monat">›</a></div>
         ${requests.length ? `<section class="card sec warnbox"><h2>Offene Anträge <span class="pill bad">${requests.length}</span></h2>
@@ -1169,6 +1169,8 @@
           <form id="f-set" class="subform">
             <div class="three">
               <label class="fld">Kilometergeld €/km<input type="number" id="s-km" step="0.01" min="0" value="${cfg.km_rate}" inputmode="decimal"></label>
+              <label class="fld">Regie €/h je Person<input type="number" id="s-rr" step="0.5" min="0" value="${cfg.regie_rate}" inputmode="decimal"></label>
+              <label class="fld">Regie Zuschlag Sonn-/Feiertag %<input type="number" id="s-rs" step="5" min="0" value="${cfg.regie_sun_pct}" inputmode="numeric"></label>
               <label class="fld">Taggeld ab Stunden<input type="number" id="s-dmin" step="0.5" min="0" value="${cfg.diet_min_hours}" inputmode="decimal"></label>
               <label class="fld">Taggeld höchstens Stunden/Tag<input type="number" id="s-dmax" step="1" min="1" value="${cfg.diet_max_hours}" inputmode="numeric"></label>
             </div>
@@ -1259,7 +1261,7 @@
       e.preventDefault();
       const num = el => +String(el.value).replace(',', '.') || 0;
       const slug = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'zulage';
-      const data = { km_rate: num($('s-km')), diet_min_hours: num($('s-dmin')), diet_max_hours: num($('s-dmax')) || 12,
+      const data = { km_rate: num($('s-km')), regie_rate: num($('s-rr')), regie_sun_pct: num($('s-rs')), diet_min_hours: num($('s-dmin')), diet_max_hours: num($('s-dmax')) || 12,
         limits: { day_h: num($('s-lday')) || 12, week_over_h: num($('s-lweek')), month_over_h: num($('s-lmonth')) },
         countries: [...$('s-cty').querySelectorAll('tr')].map(r => ({ code: r.querySelector('.cc').value.trim().toUpperCase(), name: r.querySelector('.cn').value.trim(), rate_h: num(r.querySelector('.ct')), nacht: num(r.querySelector('.cnn')) })).filter(c => c.code.length === 2 && c.name),
         surcharges: [...$('s-sur').querySelectorAll('tr')].map(r => ({ id: r.dataset.id || 'z-' + Math.random().toString(36).slice(2, 7), name: r.querySelector('.sn').value.trim(), pct: num(r.querySelector('.sp')),
@@ -1281,6 +1283,105 @@
   }
 
   // ---------- Protokoll (druckbar) ----------
+  function teamnav(active, month) {
+    const m = month || today().slice(0, 7);
+    const items = [['monat', '#/team/' + m, 'Monat'], ['heute', '#/team/heute', 'Heute'], ['regie', '#/team/regie/' + m, 'Regie']];
+    return `<nav class="tabs wrap subnav">${items.map(([k, href, l]) => `<a href="${href}" aria-selected="${k === active}">${l}</a>`).join('')}</nav>`;
+  }
+
+  // ---------- Team: Wer ist heute wo ----------
+  async function viewToday() {
+    if (!S.user().isAdmin) { location.hash = '#/'; return; }
+    const d = today();
+    const [profiles, entries, towers] = await Promise.all([S.listProfiles(), S.listTime({ from: shiftDay(d, -1), to: d }), S.listTowers()]);
+    const site = id => { const t = towers.find(x => x.id === id); return t ? t.park + ' · ' + t.name : ''; };
+    const ORDER = { arbeit: 0, pause: 1, anreise: 2, abreise: 3, alt: 4, fertig: 5, abwesend: 6, offen: 7, frei: 8 };
+    const rows = profiles.filter(p => p.active).map(p => {
+      const mine = entries.filter(e => e.profile_id === p.id);
+      const run = mine.find(e => (e.kind || 'arbeit') === 'arbeit' && (e.travel_started || (e.start_time && !e.end_time)));
+      const todays = mine.filter(e => e.work_date === d);
+      if (run) {
+        const st = clockState(run), old = run.work_date !== d && st !== 'anreise';
+        const k = old ? 'alt' : run.pause_started && !run.end_time ? 'pause' : st;
+        const since = k === 'pause' ? run.pause_started : st === 'arbeit' ? run.start_time : run.travel_started;
+        const label = { arbeit: 'Arbeitet', pause: 'Pause', anreise: 'Anreise', abreise: 'Abreise', alt: 'Nicht ausgestempelt' }[k];
+        return { p, k, label, info: (old ? 'seit ' + fmtDay(run.work_date) + ', ' : 'seit ') + (since || '') + (k === 'arbeit' ? ' · ' + hm(workMin(run)) + ' h' : ''), site: run.tower_id ? site(run.tower_id) : '' };
+      }
+      const abs = todays.find(e => ABSENT(e.kind));
+      if (abs) return { p, k: 'abwesend', label: KINDS[abs.kind] + (pending(abs) ? ' (beantragt)' : ''), info: '', site: '' };
+      const done = todays.filter(e => !ABSENT(e.kind));
+      if (done.length) { const m = done.reduce((s, e) => s + workMin(e) + (+e.travel_min || 0), 0); const last = done.map(e => e.end_time).filter(Boolean).sort().pop();
+        return { p, k: 'fertig', label: 'Fertig', info: hm(m) + ' h' + (last ? ', bis ' + last : ''), site: [...new Set(done.map(e => site(e.tower_id)).filter(Boolean))].join(', ') }; }
+      return isWorkday(d) ? { p, k: 'offen', label: 'Noch nicht eingestempelt', info: '', site: '' } : { p, k: 'frei', label: 'Frei', info: '', site: '' };
+    }).sort((a, b) => ORDER[a.k] - ORDER[b.k] || a.p.name.localeCompare(b.p.name));
+    const cnt = k => rows.filter(r => k.includes(r.k)).length;
+    const pillCls = k => ({ arbeit: 'ok', pause: 'k-za', anreise: 'k-urlaub', abreise: 'k-urlaub', alt: 'bad', abwesend: '' }[k] ?? '');
+    const live = rows.filter(r => ['arbeit', 'pause', 'anreise', 'abreise', 'alt'].includes(r.k));
+    const bySite = {}; live.forEach(r => { (bySite[r.site || 'Ohne Baustelle'] = bySite[r.site || 'Ohne Baustelle'] || []).push(r); });
+    const li = r => `<li><div class="row between wrapgap"><a href="#/zeit/${r.p.id}/${d.slice(0, 7)}"><b>${esc(r.p.name)}</b></a><span class="pill ${pillCls(r.k)}">${esc(r.label)}</span></div>${r.info || (r.site && !live.includes(r)) ? `<div class="muted small">${esc(r.info)}${r.site && !live.includes(r) ? ' · ' + esc(r.site) : ''}</div>` : ''}</li>`;
+    app.innerHTML = header('<div class="brand">DELIRI</div><div class="sub">Team</div>') + topnav('team') + teamnav('heute') + `
+      <main class="wrap">
+        <div class="card daybar"><b class="monthname">${esc(dayLabel(d))}</b><span class="muted small">Stand ${nowHM()}</span></div>
+        <div class="kpis"><div class="kpi"><b>${cnt(['arbeit', 'pause'])}</b><span>im Einsatz</span></div><div class="kpi"><b>${cnt(['anreise', 'abreise'])}</b><span>unterwegs</span></div><div class="kpi"><b>${cnt(['abwesend'])}</b><span>abwesend</span></div></div>
+        ${cnt(['alt']) ? `<div class="card warnbox"><b>${cnt(['alt'])} × nicht ausgestempelt.</b> <span class="small">Bitte nachfragen und die Zeit in „Meine Zeit“ der Person korrigieren.</span></div>` : ''}
+        ${Object.keys(bySite).sort().map(s => `<section class="card sec"><h2>${esc(s)}</h2><ul class="entries">${bySite[s].map(li).join('')}</ul></section>`).join('')}
+        ${rows.filter(r => !live.includes(r)).length ? `<section class="card sec"><h2>Alle anderen</h2><ul class="entries">${rows.filter(r => !live.includes(r)).map(li).join('')}</ul></section>` : ''}
+        ${rows.length ? '' : '<div class="card"><p class="muted">Noch keine aktiven Mitarbeiter.</p></div>'}
+        <p class="muted small">Aktualisiert sich jede Minute von selbst. Tippen auf einen Namen öffnet seine Zeiten.</p>
+      </main>`;
+    bindLogout();
+    const iv = setInterval(() => { if (location.hash === '#/team/heute' && document.visibilityState === 'visible') viewToday(); }, 60000);
+    unsub = () => clearInterval(iv);
+  }
+
+  // ---------- Team: Regie je Monat und Kunde ----------
+  async function viewRegie(month, printMode, onlyCust) {
+    if (!S.user().isAdmin) { location.hash = '#/'; return; }
+    const $ = id => document.getElementById(id);
+    month = month || today().slice(0, 7);
+    const from = month + '-01', to = month + '-' + String(daysIn(month)).padStart(2, '0');
+    const [towers, regs, cfg] = await Promise.all([S.listTowers(), S.listRegieRange({ from, to }), getCfg()]);
+    const rate = +cfg.regie_rate || 0, sunPct = +cfg.regie_sun_pct || 0;
+    const items = regs.map(r => {
+      const t = towers.find(x => x.id === r.tower_id) || {}, hrs = hoursOf(r.start_time, r.end_time), mh = hrs * (+r.persons || 1);
+      const sun = new Date(r.work_date + 'T12:00').getDay() === 0 || !!holidayName(r.work_date);
+      return { ...r, t, hrs, mh, sun, amt: mh * rate * (sun ? 1 + sunPct / 100 : 1), cust: (t.customer || '').trim() || 'Ohne Kunde', siteName: t.park ? t.park + ' · ' + t.name : '?' };
+    }).sort((a, b) => (a.work_date + a.start_time).localeCompare(b.work_date + b.start_time));
+    const custs = [...new Set(items.map(i => i.cust))].sort().filter(c => !onlyCust || c === onlyCust);
+    const sum = (l, k) => l.reduce((s, i) => s + i[k], 0);
+    const tbl = (list, pm) => `<div class="tblwrap"><table class="rep"><thead><tr><th>Datum</th><th>Baustelle</th><th>Zeit</th><th class="r">Pers.</th><th class="r">Mh</th><th>Arbeiten</th><th class="r">Betrag</th>${pm ? '' : '<th class="noprint"></th>'}</tr></thead><tbody>
+      ${list.map(i => `<tr><td class="nowrap">${fmtDay(i.work_date)} ${wd(i.work_date)}</td><td>${esc(i.siteName)}</td><td class="mono nowrap">${esc(i.start_time)}–${esc(i.end_time)}</td><td class="r">${i.persons}</td><td class="r num">${h(i.mh)}</td>
+        <td>${esc(i.description)}${i.ordered_by ? `<div class="muted small">Angeordnet: ${esc(i.ordered_by)}</div>` : ''}${i.material ? `<div class="muted small">Material: ${esc(i.material)}</div>` : ''}</td>
+        <td class="r num nowrap">${eur(i.amt)}${i.sun ? `<div class="small">inkl. +${sunPct} %</div>` : ''}</td>${pm ? '' : `<td class="noprint"><a class="ghost small" href="#/t/${i.tower_id}/tag">Öffnen</a></td>`}</tr>`).join('')}
+      <tr class="sumrow"><td colspan="4"><b>Summe</b></td><td class="r num"><b>${h(sum(list, 'mh'))}</b></td><td></td><td class="r num"><b>${eur(sum(list, 'amt'))}</b></td>${pm ? '' : '<td class="noprint"></td>'}</tr></tbody></table></div>`;
+    const note = `Satz ${eur(rate)} je Person und Stunde netto${sunPct ? `, Sonn- und Feiertag +${sunPct} %` : ''}. Nachtzuschlag ist nicht eingerechnet. Material getrennt verrechnen.`;
+    if (printMode) {
+      app.innerHTML = `<main class="wrap report"><div class="rephead"><div><div class="eyebrow">Deliri GmbH · Regieaufstellung</div><h1>${esc(onlyCust || 'Alle Kunden')} · ${esc(monthLabel(month))}</h1><p class="muted">Erstellt ${fmt(new Date().toISOString())}</p></div></div>
+        ${custs.map(c => `<section><h2>${esc(c)}</h2>${tbl(items.filter(i => i.cust === c), true)}</section>`).join('') || '<p>Keine Regiearbeiten in diesem Monat.</p>'}
+        <p class="muted small">${note}</p><div class="signs"><div><span></span>Auftraggeber, Unterschrift</div><div><span></span>Deliri GmbH</div></div></main>`;
+      setTimeout(() => window.print(), 400); return;
+    }
+    app.innerHTML = header('<div class="brand">DELIRI</div><div class="sub">Team</div>') + topnav('team') + teamnav('regie', month) + `
+      <main class="wrap">
+        <div class="card daybar"><a class="ghost small" href="#/team/regie/${shiftMonth(month, -1)}" aria-label="Vormonat">‹</a><b class="monthname">${esc(monthLabel(month))}</b><a class="ghost small" href="#/team/regie/${shiftMonth(month, 1)}" aria-label="Nächster Monat">›</a></div>
+        <div class="kpis"><div class="kpi"><b>${items.length}</b><span>Einträge</span></div><div class="kpi"><b>${h(sum(items, 'mh'))}</b><span>Mannstunden</span></div><div class="kpi"><b>${eur(sum(items, 'amt'))}</b><span>netto</span></div></div>
+        ${custs.map((c, n) => { const l = items.filter(i => i.cust === c); return `<section class="card sec"><div class="row between wrapgap"><h2>${esc(c)} <span class="muted small">${h(sum(l, 'mh'))} Mh · ${eur(sum(l, 'amt'))}</span></h2>
+          <div class="row"><button type="button" class="ghost small" data-pr="${n}">Drucken / PDF</button></div></div>${tbl(l, false)}</section>`; }).join('')
+          || '<div class="card"><p class="muted">Keine Regiearbeiten in diesem Monat.</p></div>'}
+        ${items.length ? '<div class="row wrapgap"><button type="button" class="ghost small" id="rg-print">Alle drucken / PDF</button><button type="button" class="ghost small" id="rg-csv">Excel (CSV)</button></div>' : ''}
+        <p class="muted small">${note} Satz änderst du unter Team › Monat › Sätze und Zulagen.</p>
+      </main>`;
+    bindLogout();
+    app.querySelectorAll('[data-pr]').forEach(b => b.onclick = () => { location.hash = '#/team/regie/' + month + '/druck/' + encodeURIComponent(custs[+b.dataset.pr]); });
+    if ($('rg-print')) $('rg-print').onclick = () => { location.hash = '#/team/regie/' + month + '/druck'; };
+    if ($('rg-csv')) $('rg-csv').onclick = () => {
+      const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', n2 = v => dec(v).replace(/\./g, '');
+      const csv = [['Kunde', 'Baustelle', 'Datum', 'Von', 'Bis', 'Personen', 'Mannstunden', 'Arbeiten', 'Angeordnet von', 'Material', 'Sonn-/Feiertag', 'Betrag netto EUR'].map(q).join(';'),
+        ...items.map(i => [i.cust, i.siteName, fmtDay(i.work_date), i.start_time, i.end_time, i.persons, n2(i.mh), i.description, i.ordered_by, i.material, i.sun ? 'ja' : '', n2(i.amt)].map(q).join(';'))].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); a.download = `Regie_${month}.csv`; a.click();
+    };
+  }
+
   async function viewReport(id) {
     const tower = await S.getTower(id); const tpl = T[tower.tower_type];
     const [checks, signoffs, defects] = await Promise.all([S.getChecks(id), S.getSignoffs(id), S.listDefects({ towerId: id })]);
@@ -1317,6 +1418,8 @@
         else await viewTower(parts[1], ['tag', 'wls', 'fin', 'maengel', 'info'].includes(parts[2]) ? parts[2] : 'tag');
       } else if (parts[0] === 'tag' && parts[1] && parts[2]) await viewDayReport(parts[1], decodeURIComponent(parts[2]));
       else if (parts[0] === 'zeit') await viewTime(parts[1] || null, parts[2] || null, parts[3] === 'druck');
+      else if (parts[0] === 'team' && parts[1] === 'heute') await viewToday();
+      else if (parts[0] === 'team' && parts[1] === 'regie') await viewRegie(parts[2] || null, parts[3] === 'druck', parts[4] ? decodeURIComponent(parts[4]) : '');
       else if (parts[0] === 'team') await viewTeam(parts[1] || null, parts[2] === 'druck');
       else await viewHome();
     } catch (e) { console.error(e); app.innerHTML = header('<div class="sub">Fehler</div>', '#/') + `<main class="wrap"><div class="card"><p><b>Daten konnten nicht geladen werden.</b></p><p class="muted">${esc(e.message || e)}</p><p>Internetverbindung prüfen und Seite neu laden.</p></div></main>`; }

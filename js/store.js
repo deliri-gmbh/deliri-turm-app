@@ -136,6 +136,7 @@
         return ok(await sb.from('regie').insert({ ...r, photo_path, created_by_name: nameOf(user) }).select().single());
       },
       async deleteRegie(id) { ok(await sb.from('regie').delete().eq('id', id)); },
+      async listRegieRange(f) { return ok(await sb.from('regie').select('*').gte('work_date', f.from).lte('work_date', f.to).order('work_date')); },
 
       subscribe(towerId, cb) {
         const ch = sb.channel('tower-' + towerId)
@@ -249,6 +250,7 @@
         const x = { id: uid(), created_at: now(), created_by_name: me()?.name || '', ...r, photo_path }; db.regie.push(x); save(); return x;
       },
       async deleteRegie(id) { db.regie = db.regie.filter(w => w.id !== id); save(); },
+      async listRegieRange(f) { return db.regie.filter(w => w.work_date >= f.from && w.work_date <= f.to); },
       subscribe() { return () => {}; }
     };
   }
