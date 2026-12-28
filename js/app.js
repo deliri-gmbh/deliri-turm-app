@@ -1055,8 +1055,15 @@
     // Stempeluhr
     const siteDest = tid => { const t = towers.find(x => x.id === tid); return t ? { to_place: t.address || (t.name + ', ' + t.park) } : {}; };
     const actVal = n => { const r = document.querySelector(`input[name="${n}"]:checked`); return r ? r.value : null; };
+    const vonFeld = () => ($('c-from') ? $('c-from').value.trim() : '') || null;
+    const zielVon = tid => siteDest(tid).to_place || null;
     const startOrtSichern = () => { if (!running || !$('c-from')) return; safe(async () => {
-      await S.saveTime({ id: running.id, from_place: $('c-from').value.trim() || null }); toast('Startort gespeichert');
+      const von = vonFeld();
+      await S.saveTime({ id: running.id, from_place: von });
+      running.from_place = von;
+      toast('Startort gespeichert');
+      await kmNach(running.id, von, running.to_place || zielVon(running.tower_id));
+      reload();
     }); };
     ['c-from'].forEach(id => {
       if (!$(id)) return;
@@ -1077,14 +1084,20 @@
       } catch (e) {}
     };
     if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
-    if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: $('c-from').value.trim() || null }); toast('Anreise gestartet ' + nowHM()); reload(); });
+    if ($('c-travel')) $('c-travel').onclick = () => safe(async () => {
+      const tid = $('c-tower').value || null, von = vonFeld();
+      const neu = await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: von });
+      toast('Arbeitsweg gestartet ' + nowHM());
+      await kmNach(neu.id, von, zielVon(tid));
+      reload();
+    });
     if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => {
       // Ziel ist die Adresse der gewaehlten Baustelle, die ist ja hinterlegt
       const tid = $('c-tower') ? ($('c-tower').value || null) : running.tower_id;
-      const ziel = siteDest(tid).to_place || running.to_place || null;
-      await S.saveTime({ id: running.id, tower_id: tid, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM(), to_place: ziel });
+      const ziel = zielVon(tid) || running.to_place || null, von = vonFeld() || running.from_place || null;
+      await S.saveTime({ id: running.id, tower_id: tid, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM(), from_place: von, to_place: ziel });
       toast('Angekommen. Arbeit gestartet ' + nowHM());
-      await kmNach(running.id, running.from_place, ziel);
+      await kmNach(running.id, von, ziel);
       reload();
     });
     if (running) document.querySelectorAll('input[name="c-act"]').forEach(r => r.onchange = () => safe(async () => {
@@ -1094,7 +1107,9 @@
     if ($('c-tower') && running) $('c-tower').onchange = () => safe(async () => {
       const tid = $('c-tower').value || null;
       await S.saveTime({ id: running.id, tower_id: tid, ...siteDest(tid) });
-      toast(tid ? 'Baustelle geändert' : 'Baustelle entfernt'); reload();
+      toast(tid ? 'Baustelle geändert' : 'Baustelle entfernt');
+      await kmNach(running.id, vonFeld() || running.from_place, zielVon(tid));
+      reload();
     });
     if ($('c-home')) $('c-home').onclick = () => safe(async () => {
       const hin = +running.km || 0;
