@@ -865,7 +865,7 @@
 
             if (st === 'anreise') return `<div class="bigwrap">
                 <div class="eyebrow">Arbeitsweg läuft seit ${esc(running.travel_started)}</div>
-                ${big('c-arrive', '', 'Angekommen', 'Arbeit startet')}
+                ${big('c-arrive', '', 'Arbeit', 'starten')}
                 <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h</div>
                 ${pick}
               </div>`;
