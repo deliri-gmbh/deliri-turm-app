@@ -679,6 +679,10 @@
   // Ortssuche (OpenStreetMap / Photon) und Route (OSRM)
   const PLACES_KEY = 'deliri-places';
   const recentPlaces = () => { try { return JSON.parse(localStorage.getItem(PLACES_KEY)) || []; } catch (e) { return []; } };
+  // Zuletzt gewaehlte Baustelle, Arbeit und Startort je Mitarbeiter
+  const PICK_KEY = 'deliri-letzte-wahl';
+  const lastPick = pid => { try { return JSON.parse(localStorage.getItem(PICK_KEY + ':' + pid)) || {}; } catch (e) { return {}; } };
+  const savePick = (pid, o) => { try { localStorage.setItem(PICK_KEY + ':' + pid, JSON.stringify(o)); } catch (e) {} };
   const rememberPlace = pl => { try { const l = recentPlaces().filter(x => x.label !== pl.label); l.unshift(pl); localStorage.setItem(PLACES_KEY, JSON.stringify(l.slice(0, 8))); } catch (e) {} };
   // Zuletzt benutzter Ort, als Vorschlag beim Losfahren
   const lastPlace = () => (recentPlaces()[0] || {}).label || '';
@@ -892,9 +896,10 @@
                   <label class="fld placefld"><input id="${id}" autocomplete="off" placeholder="Adresse oder Ort" value="${esc(wert || '')}"><div class="sugg" id="sg-${id}" hidden></div></label>
                   <button type="button" class="ghost gpsbtn" id="${id}-gps" title="Mein Standort">◎ Standort</button>
                 </div></div>`;
-            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>
-              <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : '')}</div>
-              ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : lastPlace())}`;
+            const lp = running ? {} : lastPick(pid);
+            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : (lp.tower_id || ''))}</select></label>
+              <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : (lp.activity || ''))}</div>
+              ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : (lp.from_place || lastPlace()))}`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
             if (old) return `<div class="bigwrap">
@@ -1060,6 +1065,7 @@
     const startOrtSichern = () => { if (!running || !$('c-from')) return; safe(async () => {
       const von = vonFeld();
       await S.saveTime({ id: running.id, from_place: von });
+      savePick(pid, { ...lastPick(pid), from_place: von });
       running.from_place = von;
       toast('Startort gespeichert');
       await kmNach(running.id, von, running.to_place || zielVon(running.tower_id));
@@ -1083,9 +1089,12 @@
         await S.saveTime({ id, km: Math.round(r.km), to_country: b.cc || 'AT' });
       } catch (e) {}
     };
-    if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
+    if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null;
+      savePick(pid, { tower_id: tid, activity: actVal('c-act'), from_place: vonFeld() });
+      await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
     if ($('c-travel')) $('c-travel').onclick = () => safe(async () => {
       const tid = $('c-tower').value || null, von = vonFeld();
+      savePick(pid, { tower_id: tid, activity: actVal('c-act'), from_place: von });
       const neu = await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: von });
       toast('Arbeitsweg gestartet ' + nowHM());
       await kmNach(neu.id, von, zielVon(tid));
@@ -1102,11 +1111,13 @@
     });
     if (running) document.querySelectorAll('input[name="c-act"]').forEach(r => r.onchange = () => safe(async () => {
       await S.saveTime({ id: running.id, activity: actVal('c-act') });
+      savePick(pid, { ...lastPick(pid), activity: actVal('c-act') });
       toast('Arbeit: ' + ACTIVITIES[actVal('c-act')]); reload();
     }));
     if ($('c-tower') && running) $('c-tower').onchange = () => safe(async () => {
       const tid = $('c-tower').value || null;
       await S.saveTime({ id: running.id, tower_id: tid, ...siteDest(tid) });
+      savePick(pid, { ...lastPick(pid), tower_id: tid });
       toast(tid ? 'Baustelle geändert' : 'Baustelle entfernt');
       await kmNach(running.id, vonFeld() || running.from_place, zielVon(tid));
       reload();
