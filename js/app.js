@@ -721,6 +721,12 @@
   // Ist-Minuten für den Gleitzeitsaldo: Arbeit + Fahrzeit, Urlaub/Krankenstand mit Stunden gutgeschrieben, ZA = 0
   const istMin = e => pending(e) || e.kind === 'za' ? 0 : ABSENT(e.kind) ? (+e.hours || 0) * 60 : workMin(e) + (+e.travel_min || 0);
 
+  // Welche Arbeit vor Ort gemacht wurde
+  const ACTIVITIES = { seileinzug: 'Seileinzug', wls: 'WLS', finishing: 'Finishing', regie: 'Regie' };
+  const actChips = (id, sel) => `<div class="actpick" role="group" aria-label="Welche Arbeit">` +
+    Object.entries(ACTIVITIES).map(([k, l]) => `<label class="crewchip"><input type="radio" name="${id}" value="${k}" ${sel === k ? 'checked' : ''}><span>${l}</span></label>`).join('') +
+    `</div>`;
+
   // Stempeluhr-Zustand: Anreise, Arbeit oder Abreise
   const clockState = e => e.travel_started && !e.start_time ? 'anreise' : e.travel_started && e.end_time ? 'abreise' : 'arbeit';
   const travelSoFar = e => { if (!e.travel_started) return 0; let q = toMin(nowHM()) - toMin(e.travel_started); if (q < 0 || e.work_date !== today() && clockState(e) === 'anreise') q += 1440; return q; };
@@ -828,7 +834,7 @@
     const running = self ? open[0] : null;
     const cols = printMode ? 6 : 7;
     const desc = e => ABSENT(e.kind) ? `<span class="pill k-${e.kind}">${KINDS[e.kind]}</span> ${dec(+e.hours || dailySoll(person) / 60)} h${pending(e) ? ' <span class="pill bad">beantragt</span>' : ''}` :
-      `${e.kind === 'schulung' ? '<span class="pill k-schulung">Schulung</span> ' : ''}${esc(e.tower_id ? tName(e.tower_id) : e.location)}${e.overnight ? ' <span class="pill">Nächtigung</span>' : ''}` +
+      `${e.kind === 'schulung' ? '<span class="pill k-schulung">Schulung</span> ' : ''}${e.activity ? `<span class="pill k-act">${ACTIVITIES[e.activity] || esc(e.activity)}</span> ` : ''}${esc(e.tower_id ? tName(e.tower_id) : e.location)}${e.overnight ? ' <span class="pill">Nächtigung</span>' : ''}` +
       (e.from_place || e.to_place || +e.km ? `<br><span class="muted">${esc(e.from_place || '?')} → ${esc(e.to_place || '?')}${e.to_country && e.to_country !== 'AT' ? ' (' + esc(e.to_country) + ')' : ''} · ${dec(+e.km || 0, 0)} km ${e.vehicle === 'privat' ? 'privat' : e.vehicle === 'keins' ? 'Mitfahrer' : 'Firmenwagen'}${e.trip ? ' · Dienstreise' : ''}</span>` : '') +
       (Object.keys(e.allowances || {}).length ? `<br>${Object.entries(e.allowances).map(([id, v]) => { const a = (cfg.allowances || []).find(x => x.id === id); return a ? `<span class="pill k-zulage">${esc(a.name)}${a.unit === 'stunde' ? ' ' + dec(+v) + ' h' : ''}</span>` : ''; }).join(' ')}` : '');
 
@@ -854,7 +860,8 @@
             const st = running ? clockState(running) : 'frei';
             const old = running && running.work_date !== today();
             const onPause = running && running.pause_started;
-            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>`;
+            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : '')}</select></label>
+              <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : '')}</div>`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
             if (old) return `<div class="bigwrap">
@@ -945,6 +952,7 @@
             <label class="fld only-abs">Bis (mehrere Tage)<input type="date" id="t-dateto"></label>
             <label class="fld only-work">Baustelle<select id="t-tower">${towerOpts('')}</select></label>
           </div>
+          <div class="only-work"><span class="fldlabel">Welche Arbeit?</span>${actChips('t-act', '')}</div>
           <div class="three only-work">
             <label class="fld">Von<input type="time" id="t-start" value="07:00"></label>
             <label class="fld">Bis<input type="time" id="t-end" value="17:00"></label>
@@ -1009,9 +1017,14 @@
 
     // Stempeluhr
     const siteDest = tid => { const t = towers.find(x => x.id === tid); return t ? { to_place: t.address || (t.name + ', ' + t.park) } : {}; };
-    if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
-    if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, trip: !!tid, ...siteDest(tid) }); toast('Anreise gestartet ' + nowHM()); reload(); });
-    if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => { await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM() }); toast('Angekommen. Arbeit gestartet ' + nowHM()); reload(); });
+    const actVal = n => { const r = document.querySelector(`input[name="${n}"]:checked`); return r ? r.value : null; };
+    if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
+    if ($('c-travel')) $('c-travel').onclick = () => safe(async () => { const tid = $('c-tower').value || null; await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid) }); toast('Anreise gestartet ' + nowHM()); reload(); });
+    if ($('c-arrive')) $('c-arrive').onclick = () => safe(async () => { await S.saveTime({ id: running.id, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM() }); toast('Angekommen. Arbeit gestartet ' + nowHM()); reload(); });
+    if (running) document.querySelectorAll('input[name="c-act"]').forEach(r => r.onchange = () => safe(async () => {
+      await S.saveTime({ id: running.id, activity: actVal('c-act') });
+      toast('Arbeit: ' + ACTIVITIES[actVal('c-act')]); reload();
+    }));
     if ($('c-tower') && running) $('c-tower').onchange = () => safe(async () => {
       const tid = $('c-tower').value || null;
       await S.saveTime({ id: running.id, tower_id: tid, ...siteDest(tid) });
@@ -1048,6 +1061,7 @@
       $('t-start').value = e.start_time || ''; $('t-end').value = e.end_time || '';
       $('t-pause').value = e.pause_min ?? 0; $('t-travel').value = e.travel_min ?? 0; $('t-tower').innerHTML = towerOpts(e.tower_id || '');
       $('t-loc').value = e.location || ''; $('t-night').checked = !!e.overnight; $('t-note').value = e.note || '';
+      document.querySelectorAll('input[name="t-act"]').forEach(r => { r.checked = r.value === e.activity; });
       $('t-hours').value = e.hours ?? dailySoll(person) / 60;
       $('t-from').value = e.from_place || ''; $('t-to').value = e.to_place || ''; ['t-from', 't-to'].forEach(id => { delete $(id).dataset.lat; delete $(id).dataset.lon; });
       $('t-km').value = e.km || 0; $('t-veh').value = e.vehicle || 'firma'; $('t-cc').value = e.to_country || 'AT'; $('t-trip').checked = !!e.trip;
@@ -1072,7 +1086,7 @@
             toast(KINDS[k] + (dates.length > 1 ? ` für ${dates.length} Arbeitstage` : '') + (status === 'beantragt' ? ' beantragt. Ali muss noch genehmigen.' : ' gespeichert')); reload(); return;
           }
           const row = { ...base, kind: k, hours: null, work_date: date, start_time: $('t-start').value, end_time: $('t-end').value || null, pause_min: +$('t-pause').value || 0,
-            travel_min: +$('t-travel').value || 0, tower_id: $('t-tower').value || null, location: $('t-loc').value.trim(), overnight: $('t-night').checked, note: $('t-note').value.trim(),
+            travel_min: +$('t-travel').value || 0, tower_id: $('t-tower').value || null, activity: actVal('t-act'), location: $('t-loc').value.trim(), overnight: $('t-night').checked, note: $('t-note').value.trim(),
             travel_started: null, from_place: $('t-from').value.trim(), to_place: $('t-to').value.trim(), to_country: $('t-cc').value || 'AT', km: Math.round(+$('t-km').value || 0), vehicle: $('t-veh').value, trip: $('t-trip').checked, allowances: {} };
           document.querySelectorAll('[data-al]:checked').forEach(c => { const hEl = document.querySelector(`[data-alh="${c.dataset.al}"]`); row.allowances[c.dataset.al] = hEl ? (+String(hEl.value).replace(',', '.') || Math.round(workMin({ ...row, kind: 'arbeit' }) / 30) / 2) : 1; });
           if (row.vehicle === 'privat' && row.km > 0 && (!row.from_place || !row.to_place)) { toast('Für Kilometergeld bitte Abfahrts- und Ankunftsort angeben (Fahrtenbuch).', true); return; }
@@ -1114,9 +1128,9 @@
     $('x-csv').onclick = () => {
       const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', h2 = m => (m / 60).toFixed(2).replace('.', ',');
       const al = cfg.allowances || [];
-      const lines = [['Mitarbeiter', 'Datum', 'Wochentag', 'Art', 'Beginn', 'Ende', 'Pause (min)', 'Fahrzeit (min)', 'Stunden', 'Baustelle / Ort', 'Abfahrtsort', 'Ankunftsort', 'Land', 'km', 'Fahrzeug', 'Dienstreise', 'Nächtigung', ...al.map(a => a.name + (a.unit === 'stunde' ? ' (h)' : ' (Tage)')), 'Notiz', 'Hinweise'].map(q).join(';')];
+      const lines = [['Mitarbeiter', 'Datum', 'Wochentag', 'Art', 'Beginn', 'Ende', 'Pause (min)', 'Fahrzeit (min)', 'Stunden', 'Baustelle / Ort', 'Arbeit', 'Abfahrtsort', 'Ankunftsort', 'Land', 'km', 'Fahrzeug', 'Dienstreise', 'Nächtigung', ...al.map(a => a.name + (a.unit === 'stunde' ? ' (h)' : ' (Tage)')), 'Notiz', 'Hinweise'].map(q).join(';')];
       days.forEach(d => stats[d].list.forEach(e => lines.push([person.name, d.split('-').reverse().join('.'), wd(d), KINDS[e.kind || 'arbeit'], e.start_time || '', e.end_time || '', ABSENT(e.kind) ? '' : e.pause_min || 0, e.travel_min || 0,
-        h2(istMin(e)), e.tower_id ? tName(e.tower_id) : e.location, e.from_place || '', e.to_place || '', e.to_country || '', e.km || '', ABSENT(e.kind) ? '' : ({ firma: 'Firmenwagen', privat: 'Privatauto', keins: 'Mitfahrer' }[e.vehicle] || ''),
+        h2(istMin(e)), e.tower_id ? tName(e.tower_id) : e.location, ACTIVITIES[e.activity] || '', e.from_place || '', e.to_place || '', e.to_country || '', e.km || '', ABSENT(e.kind) ? '' : ({ firma: 'Firmenwagen', privat: 'Privatauto', keins: 'Mitfahrer' }[e.vehicle] || ''),
         e.trip ? 'ja' : '', e.overnight ? 'ja' : '', ...al.map(a => (e.allowances || {})[a.id] != null ? String((e.allowances || {})[a.id]).replace('.', ',') : ''), e.note, stats[d].warn.join(', ')].map(q).join(';'))));
       lines.push('');
       [['Soll', h2(acc.soll)], ['Ist', h2(acc.ist)], ['Monat +/-', h2(acc.diff)], ['Übertrag Vormonat', h2(acc.saldoPrev)], ['Gleitzeitsaldo neu', h2(acc.saldoNew)],

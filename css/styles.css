@@ -314,3 +314,10 @@ table.timetbl td:first-child,table.teamtbl td:first-child{width:auto;text-align:
 .subnav{margin-top:-4px}
 .subnav a{font-size:15px}
 .rep .sumrow td{border-top:2px solid var(--ink,currentColor)}
+
+/* Welche Arbeit vor Ort: Seileinzug, WLS, Finishing, Regie */
+.fldlabel{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.actpick{display:flex;flex-wrap:wrap;gap:8px}
+.actpick .crewchip{flex:1 1 auto}
+.bigwrap .actpick{justify-content:center}
+.pill.k-act{background:var(--blue);color:#fff}
