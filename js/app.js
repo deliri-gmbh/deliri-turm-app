@@ -925,25 +925,14 @@
           <a class="ghost small" href="#/zeit/${pid}/${shiftMonth(month, 1)}" aria-label="Nächster Monat">›</a>
         </div>
 
-        <div class="rephead printonly"><div><div class="eyebrow">Deliri GmbH · Arbeitszeitaufzeichnung</div><h1>${esc(person.name)}</h1><p class="muted">${esc(monthLabel(month))} · ${dec(+person.weekly_hours || 40)} Stunden/Woche, Gleitzeit</p></div></div>
+        ${locked && !printMode ? '<p class="okmsg small">Dieser Monat ist bestätigt. Änderungen nur noch über Ali.</p>' : ''}
 
-        ${acc.active ? `<div class="kpis five">
-          <div class="kpi"><span>${to >= today() && from <= today() ? 'Soll bis heute' : 'Soll'}</span><b>${hm(acc.soll)}</b></div>
-          <div class="kpi"><span>Ist</span><b>${hm(acc.ist)}</b></div>
-          <div class="kpi ${acc.diff < 0 ? 'neg' : 'pos'}"><span>Monat +/−</span><b>${hmSigned(acc.diff)}</b></div>
-          <div class="kpi ${acc.saldoNew < 0 ? 'neg' : 'pos'}"><span>Gleitzeitsaldo</span><b>${hmSigned(acc.saldoNew)}</b><small>Übertrag ${hmSigned(acc.saldoPrev)}</small></div>
-          <div class="kpi"><span>Resturlaub</span><b>${dec(acc.vacLeft, 1)}</b><small>Tage</small></div>
-        </div>
-        <p class="muted small kpiline">Arbeit ${hm(acc.work)} · Fahrzeit ${hm(acc.travel)} · Schulung ${hm(acc.schulung)} · Urlaub ${dec(acc.vacUsed, 1)} T · Krankenstand ${dec(acc.sick, 1)} T · ZA ${dec(acc.za, 1)} T${acc.pflege ? ' · Pflegeurlaub ' + dec(acc.pflege, 1) + ' T' : ''}${acc.sonder ? ' · Sonderurlaub ' + dec(acc.sonder, 1) + ' T' : ''}${acc.arzt ? ' · Arzt/Behörde ' + hm(acc.arzt) : ''} · Nächtigungen ${acc.nights}
-          ${Object.keys(acc.surPct).length ? '<br><b>Zuschläge:</b> ' + Object.entries(acc.surPct).map(([pct, m]) => `${pct} %: ${hm(m)} h`).join(' · ') : ''}</p>
-        ${acc.diff > cfg.limits.month_over_h * 60 ? `<p class="warn small">Mehr als ${cfg.limits.month_over_h} Überstunden in diesem Monat.</p>` : ''}
-        ${acc.pendingCount ? `<p class="note small">${acc.pendingCount > 1 ? acc.pendingCount + ' Anträge (Urlaub/Zeitausgleich) warten' : '1 Antrag (Urlaub/Zeitausgleich) wartet'} auf Genehmigung durch Ali. Erst danach zählt das im Saldo und Urlaubskonto.</p>` : ''}
-        <div class="card costs"><div class="row between"><b>Reisekosten und Zulagen</b><b class="num">${eur(acc.tc.total)}</b></div>
-          <div class="costgrid"><span>Kilometergeld (${dec(acc.tc.kmPrivat, 0)} km privat)</span><b>${eur(acc.tc.kmGeld)}</b><span>Diäten Inland</span><b>${eur(acc.tc.dInland)}</b><span>Diäten Ausland</span><b>${eur(acc.tc.dAusland)}</b>
-          <span>Nächtigungsgeld</span><b>${eur(acc.tc.nInland + acc.tc.nAusland)}</b>${(cfg.allowances || []).filter(a => acc.tc.allow[a.id]).map(a => `<span>${esc(a.name)} (${dec(acc.tc.allow[a.id])} ${a.unit === 'stunde' ? 'h' : 'T'})</span><b>${eur(acc.tc.allow[a.id] * (+a.amount || 0))}</b>`).join('')}</div>
-          <p class="muted small">Gefahrene km gesamt ${dec(acc.tc.kmAll, 0)}. Sätze laut Einstellungen, Prüfung durch die Lohnverrechnung.</p></div>`
-        : `<p class="muted small">Konten (Gleitzeit, Urlaub) werden ab ${fmtDay(acc.start)} gerechnet.</p>`}
-        ${warnCount ? `<p class="warn small"><b>${warnCount} Hinweis${warnCount > 1 ? 'e' : ''} zu Pausen, Ruhezeit oder Höchstarbeitszeit.</b> Siehe markierte Tage.</p>` : ''}
+        <section class="card sec">
+          <h2 class="printonly">${esc(monthLabel(month))}</h2>
+          ${days.length ? `<div class="tblwrap"><table class="rep timetbl"><thead><tr><th>Tag</th><th>Zeit</th><th class="r">Pause</th><th class="r">Fahrt</th><th class="r">Std.</th><th>Ort / Art</th>${printMode ? '' : '<th class="noprint"></th>'}</tr></thead><tbody>${rowsHtml}</tbody>
+            <tfoot><tr><td colspan="4"><b>Ist ${esc(monthLabel(month))}</b></td><td class="r num"><b>${hm(acc.ist)}</b></td><td colspan="${cols - 5}" class="small">Soll ${hm(acc.soll)} · ${hmSigned(acc.diff)}</td></tr></tfoot></table></div>`
+          : '<p class="muted">In diesem Monat noch keine Einträge.</p>'}
+        </section>
 
         ${editable && !printMode ? `<form class="card sec" id="f-time" data-kind="arbeit">
           <h2 id="t-title">Zeit nachtragen</h2>
@@ -985,14 +974,29 @@
           <label class="fld">Notiz<input id="t-note" placeholder="optional"></label>
           <div class="row wrapgap"><button class="primary" type="submit" id="t-save">Speichern</button><button class="ghost" type="button" id="t-cancel" hidden>Abbrechen</button></div>
         </form>` : ''}
-        ${locked && !printMode ? '<p class="okmsg small">Dieser Monat ist bestätigt. Änderungen nur noch über Ali.</p>' : ''}
 
-        <section class="card sec">
-          <h2>${esc(monthLabel(month))}</h2>
-          ${days.length ? `<div class="tblwrap"><table class="rep timetbl"><thead><tr><th>Tag</th><th>Zeit</th><th class="r">Pause</th><th class="r">Fahrt</th><th class="r">Std.</th><th>Ort / Art</th>${printMode ? '' : '<th class="noprint"></th>'}</tr></thead><tbody>${rowsHtml}</tbody>
-            <tfoot><tr><td colspan="4"><b>Ist ${esc(monthLabel(month))}</b></td><td class="r num"><b>${hm(acc.ist)}</b></td><td colspan="${cols - 5}" class="small">Soll ${hm(acc.soll)} · ${hmSigned(acc.diff)}</td></tr></tfoot></table></div>`
-          : '<p class="muted">In diesem Monat noch keine Einträge.</p>'}
-        </section>
+        <div class="summary">
+        <div class="rephead printonly"><div><div class="eyebrow">Deliri GmbH · Arbeitszeitaufzeichnung</div><h1>${esc(person.name)}</h1><p class="muted">${esc(monthLabel(month))} · ${dec(+person.weekly_hours || 40)} Stunden/Woche, Gleitzeit</p></div></div>
+
+        ${acc.active ? `<div class="kpis five">
+          <div class="kpi"><span>${to >= today() && from <= today() ? 'Soll bis heute' : 'Soll'}</span><b>${hm(acc.soll)}</b></div>
+          <div class="kpi"><span>Ist</span><b>${hm(acc.ist)}</b></div>
+          <div class="kpi ${acc.diff < 0 ? 'neg' : 'pos'}"><span>Monat +/−</span><b>${hmSigned(acc.diff)}</b></div>
+          <div class="kpi ${acc.saldoNew < 0 ? 'neg' : 'pos'}"><span>Gleitzeitsaldo</span><b>${hmSigned(acc.saldoNew)}</b><small>Übertrag ${hmSigned(acc.saldoPrev)}</small></div>
+          <div class="kpi"><span>Resturlaub</span><b>${dec(acc.vacLeft, 1)}</b><small>Tage</small></div>
+        </div>
+        <p class="muted small kpiline">Arbeit ${hm(acc.work)} · Fahrzeit ${hm(acc.travel)} · Schulung ${hm(acc.schulung)} · Urlaub ${dec(acc.vacUsed, 1)} T · Krankenstand ${dec(acc.sick, 1)} T · ZA ${dec(acc.za, 1)} T${acc.pflege ? ' · Pflegeurlaub ' + dec(acc.pflege, 1) + ' T' : ''}${acc.sonder ? ' · Sonderurlaub ' + dec(acc.sonder, 1) + ' T' : ''}${acc.arzt ? ' · Arzt/Behörde ' + hm(acc.arzt) : ''} · Nächtigungen ${acc.nights}
+          ${Object.keys(acc.surPct).length ? '<br><b>Zuschläge:</b> ' + Object.entries(acc.surPct).map(([pct, m]) => `${pct} %: ${hm(m)} h`).join(' · ') : ''}</p>
+        ${acc.diff > cfg.limits.month_over_h * 60 ? `<p class="warn small">Mehr als ${cfg.limits.month_over_h} Überstunden in diesem Monat.</p>` : ''}
+        ${acc.pendingCount ? `<p class="note small">${acc.pendingCount > 1 ? acc.pendingCount + ' Anträge (Urlaub/Zeitausgleich) warten' : '1 Antrag (Urlaub/Zeitausgleich) wartet'} auf Genehmigung durch Ali. Erst danach zählt das im Saldo und Urlaubskonto.</p>` : ''}
+        <div class="card costs"><div class="row between"><b>Reisekosten und Zulagen</b><b class="num">${eur(acc.tc.total)}</b></div>
+          <div class="costgrid"><span>Kilometergeld (${dec(acc.tc.kmPrivat, 0)} km privat)</span><b>${eur(acc.tc.kmGeld)}</b><span>Diäten Inland</span><b>${eur(acc.tc.dInland)}</b><span>Diäten Ausland</span><b>${eur(acc.tc.dAusland)}</b>
+          <span>Nächtigungsgeld</span><b>${eur(acc.tc.nInland + acc.tc.nAusland)}</b>${(cfg.allowances || []).filter(a => acc.tc.allow[a.id]).map(a => `<span>${esc(a.name)} (${dec(acc.tc.allow[a.id])} ${a.unit === 'stunde' ? 'h' : 'T'})</span><b>${eur(acc.tc.allow[a.id] * (+a.amount || 0))}</b>`).join('')}</div>
+          <p class="muted small">Gefahrene km gesamt ${dec(acc.tc.kmAll, 0)}. Sätze laut Einstellungen, Prüfung durch die Lohnverrechnung.</p></div>`
+        : `<p class="muted small">Konten (Gleitzeit, Urlaub) werden ab ${fmtDay(acc.start)} gerechnet.</p>`}
+        ${warnCount ? `<p class="warn small"><b>${warnCount} Hinweis${warnCount > 1 ? 'e' : ''} zu Pausen, Ruhezeit oder Höchstarbeitszeit.</b> Siehe markierte Tage.</p>` : ''}
+        </div>
+
 
         <section class="card sec">
           <h2>Monat bestätigen</h2>

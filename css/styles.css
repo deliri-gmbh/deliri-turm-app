@@ -330,3 +330,9 @@ tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
 .quickfoot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
 .quicksum{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .quickbtns{display:flex;gap:8px}
+
+/* Beim Drucken stehen die Kennzahlen wieder oben, am Bildschirm unten */
+@media print{
+  main.timeview{display:flex;flex-direction:column}
+  main.timeview .summary{order:-1}
+}
