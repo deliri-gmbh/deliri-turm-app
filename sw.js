@@ -1,9 +1,15 @@
 // Haelt die App auf dem Geraet, damit sie am Turm auch ohne Netz startet.
 // Daten laufen nicht hierueber: die Warteschlange im Store kuemmert sich darum.
-const V = 'deliri-202612291719';
+const V = 'deliri-202612291722';
+
+// Versionsnummer aus V, damit publish.sh nur eine Stelle pflegen muss
+const VER = V.replace('deliri-', '');
 
 const VORAB = [
   './', './demo.html', './manifest.webmanifest',
+  './config.js?v=' + VER, './css/styles.css?v=' + VER,
+  './js/templates.js?v=' + VER, './js/offline.js?v=' + VER,
+  './js/store.js?v=' + VER, './js/app.js?v=' + VER,
   './vendor/supabase.js', './css/fonts.css',
   './fonts/barlow-condensed-latin-600-normal.woff2',
   './fonts/barlow-condensed-latin-700-normal.woff2',
