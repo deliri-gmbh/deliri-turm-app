@@ -468,3 +468,16 @@ main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .installbox button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid rgba(255,255,255,.35);
   background:transparent;color:#fff;font:inherit;font-weight:600}
 @media print{.mainnav{display:none!important}main{padding-bottom:0}.installbox{display:none}}
+
+/* ---------- Laufende Zeit: man soll auf einen Blick sehen, dass mitgezählt wird ---------- */
+.laufzeit{display:flex;align-items:baseline;justify-content:center;gap:10px}
+.lz-hm{font-family:var(--f-mono);font-size:58px;font-weight:500;letter-spacing:-1px}
+.lz-sek{font-family:var(--f-mono);font-size:26px;font-weight:500;opacity:.6}
+.laufpunkt{width:14px;height:14px;border-radius:50%;background:var(--yellow);align-self:center;
+  animation:pulsschlag 1s ease-in-out infinite}
+@keyframes pulsschlag{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.8)}}
+@media (prefers-reduced-motion:reduce){.laufpunkt{animation:none}}
+
+/* Gedrückter Knopf: sofort sichtbar, auch bevor gespeichert ist */
+.bigbtn.wartet,.clockbtns button.wartet{opacity:.55}
+.bigbtn.wartet{transform:translateY(3px);box-shadow:none}

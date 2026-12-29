@@ -1071,7 +1071,7 @@
               <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : (lp.activity || ''))}</div>
               ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : (lp.from_place || lastPlace()))}`;
             // Die laufende Zeit gross: aus drei Metern erkennbar, ob und wie lange etwas laeuft
-            const grosszeit = (min, unten) => `<div class="laufzeit" data-seit="${min}">${hm(min)}</div><div class="laufinfo">${unten}</div>`;
+            const grosszeit = (min, unten) => `<div class="laufzeit"><span class="laufpunkt" aria-hidden="true"></span><span class="lz-hm">${hm(min)}</span><span class="lz-sek">00</span></div><div class="laufinfo">${unten}</div>`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
             if (old) {
@@ -1569,14 +1569,20 @@
     // Laufende Zeit jede Minute weiterzaehlen, ohne die Seite neu zu bauen
     if (document.querySelector('.laufzeit')) {
       clearInterval(window.__laufuhr);
-      window.__laufuhr = setInterval(() => {
+      const tick = () => {
         const el = document.querySelector('.laufzeit');
         if (!el) { clearInterval(window.__laufuhr); return; }
         const r = open[0]; if (!r) return;
         const stNow = clockState(r);
         const min = r.pause_started ? workMin(r) : stNow === 'arbeit' ? workMin(r) : travelSoFar(r);
-        el.textContent = hm(min);
-      }, 30000);
+        const hmEl = el.querySelector('.lz-hm'), sekEl = el.querySelector('.lz-sek');
+        // Die gespeicherte Startzeit liegt auf einer vollen Minute, also sind die Sekunden
+        // der laufenden Zeit genau die Sekunden der Uhr.
+        if (hmEl) hmEl.textContent = hm(min);
+        if (sekEl) sekEl.textContent = String(new Date().getSeconds()).padStart(2, '0');
+      };
+      tick();
+      window.__laufuhr = setInterval(tick, 1000);
     }
     if (editId && f) { const e0 = findEntry(editId); if (e0) fill(e0); }
     document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
@@ -2013,6 +2019,15 @@
   });
   addEventListener('online', netzleiste);
   addEventListener('offline', netzleiste);
+  // Beim Tippen sofort zeigen, dass der Griff angekommen ist, auch wenn das Netz hakt
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest && ev.target.closest('.bigbtn, .clockbtns button');
+    if (!b || b.classList.contains('wartet')) return;
+    b.classList.add('wartet');
+    setTimeout(() => { b.style.pointerEvents = 'none'; }, 0);
+    setTimeout(() => { b.classList.remove('wartet'); b.style.pointerEvents = ''; }, 6000);
+  }, true);
+
   netzleiste();
   installHinweis();
   S.init(render).then(render);
