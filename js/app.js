@@ -364,6 +364,7 @@
         ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Foto Mangel" loading="lazy"></a>` : ''}
         <div class="dbody">
           <div class="row between"><b>${esc(d.title)}</b>${d.status === 'offen' ? '<span class="pill bad">offen</span>' : '<span class="pill ok">erledigt</span>'}</div>
+          ${d.tower_no ? `<div class="turmzeile">${esc(d.tower_no)}</div>` : ''}
           <div class="muted small">${d.location ? esc(d.location) + ' · ' : ''}${esc(d.created_by_name)} · ${fmt(d.created_at)}</div>
           ${d.needs_part ? `<div class="small"><b>Ersatzteil:</b> ${esc(d.needs_part)}</div>` : ''}
           ${d.description ? `<p class="small">${esc(d.description)}</p>` : ''}
@@ -371,13 +372,18 @@
           <button type="button" class="ghost small" data-res="${d.id}" data-to="${d.status === 'offen' ? '1' : '0'}">${d.status === 'offen' ? 'Als erledigt markieren' : 'Wieder öffnen'}</button>
         </div></li>`;
     };
+    const turmNos = tower.tower_nos ? String(tower.tower_nos).split('\n').map(x => x.trim()).filter(Boolean) : [];
+    const turmOptsD = turmNos.map(n => `<option value="${esc(n)}"></option>`).join('');
+    const vorwahl = lastPick(S.user().profileId || '');
+    const turmVorbelegt = (vorwahl && vorwahl.tower_id === tower.id && vorwahl.tower_no) ? vorwahl.tower_no : '';
     const mine = await Promise.all(defects.map(card));
     main.innerHTML = `
       <form class="card sec" id="f-def">
         <h2>Mangel melden</h2>
         <label class="fld">Was ist kaputt oder fehlt?<input id="d-title" required placeholder="z.B. Leitersprosse verbogen"></label>
+        <label class="fld">Welcher Turm?<input id="d-turm" list="turmliste-d" autocomplete="off" placeholder="z.B. WEA 02 / 0015" value="${esc(turmVorbelegt)}"><datalist id="turmliste-d">${turmOptsD}</datalist></label>
         <div class="two">
-          <label class="fld">Wo?<input id="d-loc" placeholder="Ring C14, Plattform …"></label>
+          <label class="fld">Wo am Turm?<input id="d-loc" placeholder="Ring C14, Plattform …"></label>
           <label class="fld">Benötigtes Ersatzteil<input id="d-part" placeholder="Materialnummer oder Beschreibung"></label>
         </div>
         <label class="fld">Beschreibung<textarea id="d-desc" rows="2"></textarea></label>
@@ -396,7 +402,12 @@
       safe(async () => {
         const file = document.getElementById('d-photo').files[0];
         const blob = file ? await compress(file, S.mode === 'demo' ? 800 : 1600) : null;
-        await S.addDefect({ tower_id: tower.id, title: document.getElementById('d-title').value.trim(), location: document.getElementById('d-loc').value.trim(), needs_part: document.getElementById('d-part').value.trim(), description: document.getElementById('d-desc').value.trim() }, blob);
+        const turmNr = (document.getElementById('d-turm').value || '').trim();
+        if (turmNr && !turmNos.some(x => x.toLowerCase() === turmNr.toLowerCase())) {
+          const l = turmNos.concat([turmNr]).sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+          try { await S.updateTower(tower.id, { tower_nos: l.join('\n') }); } catch (e) {}
+        }
+        await S.addDefect({ tower_id: tower.id, tower_no: turmNr || null, title: document.getElementById('d-title').value.trim(), location: document.getElementById('d-loc').value.trim(), needs_part: document.getElementById('d-part').value.trim(), description: document.getElementById('d-desc').value.trim() }, blob);
         toast('Mangel gespeichert');
         viewTower(tower.id, 'maengel');
       }).finally(() => { btn.disabled = false; btn.textContent = 'Mangel speichern'; });
@@ -898,6 +909,16 @@
 
     const back = self ? null : '#/team/' + month;
     const editable = !locked;
+    // Bekannte Tuerme je Baustelle. Die Liste waechst mit, niemand pflegt Stammdaten.
+    const turmListe = tid => { const t = towers.find(x => x.id === tid); return t && t.tower_nos ? String(t.tower_nos).split('\n').map(x => x.trim()).filter(Boolean) : []; };
+    const turmOpts = tid => turmListe(tid).map(n => `<option value="${esc(n)}"></option>`).join('');
+    const turmMerken = async (tid, nr) => {
+      nr = (nr || '').trim(); if (!tid || !nr) return;
+      const l = turmListe(tid); if (l.some(x => x.toLowerCase() === nr.toLowerCase())) return;
+      l.push(nr); l.sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+      const t = towers.find(x => x.id === tid); if (t) t.tower_nos = l.join('\n');
+      try { await S.updateTower(tid, { tower_nos: l.join('\n') }); } catch (e) {}
+    };
     const towerOpts = sel => `<option value="">Keine Baustelle</option>${towers.filter(t => t.status !== 'abgeschlossen' || t.id === sel).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.park + ' · ' + t.name)}</option>`).join('')}`;
     const running = self ? open[0] : null;
     const cols = printMode ? 6 : 7;
@@ -935,7 +956,14 @@
                   <button type="button" class="ghost gpsbtn" id="${id}-gps" title="Mein Standort">◎ Standort</button>
                 </div></div>`;
             const lp = running ? {} : lastPick(pid);
-            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(running ? (running.tower_id || '') : (lp.tower_id || ''))}</select></label>
+            const tidJetzt = running ? (running.tower_id || '') : (lp.tower_id || '');
+            const pick = `<label class="fld sitepick">Wo bist du?<select id="c-tower">${towerOpts(tidJetzt)}</select></label>
+              <div class="sitepick" id="c-turmbox"${tidJetzt ? '' : ' hidden'}>
+                <span class="fldlabel">Welcher Turm?</span>
+                <input id="c-turm" class="turmfeld" list="turmliste" autocomplete="off" inputmode="text" placeholder="z.B. WEA 02 / 0015" value="${esc(running ? (running.tower_no || '') : (lp.tower_no || ''))}">
+                <datalist id="turmliste">${turmOpts(tidJetzt)}</datalist>
+              </div>
+              <div id="c-maengel"></div>
               <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : (lp.activity || ''))}</div>
               ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : (lp.from_place || lastPlace()))}`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
@@ -1139,12 +1167,14 @@
       } catch (e) {}
     };
     if ($('c-start')) $('c-start').onclick = () => safe(async () => { const tid = $('c-tower').value || null;
-      savePick(pid, { tower_id: tid, activity: actVal('c-act'), from_place: vonFeld() });
-      await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
+      savePick(pid, { tower_id: tid, tower_no: turmJetzt(), activity: actVal('c-act'), from_place: vonFeld() });
+      await turmMerken(tid, turmJetzt());
+      await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: nowHM(), tower_id: tid, tower_no: turmJetzt() || null, activity: actVal('c-act'), ...siteDest(tid) }); toast('Arbeit gestartet ' + nowHM()); reload(); });
     if ($('c-travel')) $('c-travel').onclick = () => safe(async () => {
       const tid = $('c-tower').value || null, von = vonFeld();
-      savePick(pid, { tower_id: tid, activity: actVal('c-act'), from_place: von });
-      const neu = await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: von });
+      savePick(pid, { tower_id: tid, tower_no: turmJetzt(), activity: actVal('c-act'), from_place: von });
+      await turmMerken(tid, turmJetzt());
+      const neu = await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, tower_no: turmJetzt() || null, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: von });
       toast('Arbeitsweg gestartet ' + nowHM());
       await kmNach(neu.id, von, zielVon(tid));
       reload();
@@ -1163,10 +1193,60 @@
       savePick(pid, { ...lastPick(pid), activity: actVal('c-act') });
       toast('Arbeit: ' + ACTIVITIES[actVal('c-act')]); reload();
     }));
+    // Baustelle gewechselt, ohne laufenden Eintrag: Turmfeld und Maengel nachziehen
+    if ($('c-tower') && !running) $('c-tower').onchange = () => {
+      const tid = $('c-tower').value;
+      const box = $('c-turmbox'); if (box) box.hidden = !tid;
+      const dl = $('turmliste'); if (dl) dl.innerHTML = turmOpts(tid);
+      if ($('c-turm')) $('c-turm').value = '';
+      savePick(pid, { ...lastPick(pid), tower_id: tid, tower_no: '' });
+      maengelZeigen();
+    };
+
+    // Offene Maengel an diesem Turm zeigen, bevor jemand hochsteigt
+    let maengelCache = { tid: null, liste: [] };
+    const turmJetzt = () => ($('c-turm') ? $('c-turm').value.trim() : '');
+    async function maengelZeigen() {
+      const box = $('c-maengel'); if (!box) return;
+      const tid = $('c-tower') ? $('c-tower').value : '';
+      if (!tid) { box.innerHTML = ''; return; }
+      if (maengelCache.tid !== tid) {
+        try { maengelCache = { tid, liste: await S.listDefects({ towerId: tid, status: 'offen' }) }; }
+        catch (e) { maengelCache = { tid, liste: [] }; }
+      }
+      const turm = turmJetzt();
+      // Maengel ohne Turmangabe betreffen die ganze Baustelle und werden immer gezeigt
+      const rel = maengelCache.liste.filter(d => !turm || !d.tower_no || d.tower_no === turm);
+      if (!rel.length) { box.innerHTML = ''; return; }
+      box.innerHTML = `<div class="maengelbox">
+        <div class="mtitel">\u26a0 ${rel.length === 1 ? 'Ein Mangel ist offen' : rel.length + ' Mängel sind offen'}${turm ? ' an ' + esc(turm) : ' auf dieser Baustelle'}</div>
+        <ul>${rel.slice(0, 4).map(d => `<li><b>${esc(d.title)}</b>${d.location ? ' \u00b7 ' + esc(d.location) : ''}${!turm && d.tower_no ? ' \u00b7 ' + esc(d.tower_no) : ''}${d.needs_part ? '<br><span class="braucht">Braucht: ' + esc(d.needs_part) + '</span>' : ''}</li>`).join('')}</ul>
+        ${rel.length > 4 ? `<div class="mehr">und ${rel.length - 4} weitere</div>` : ''}
+        <a class="ghost small" href="#/t/${tid}/maengel">Alle ansehen</a>
+      </div>`;
+    }
+    maengelZeigen();
+
+    if ($('c-turm')) {
+      const speichern = () => {
+        const nr = turmJetzt();
+        savePick(pid, { ...lastPick(pid), tower_no: nr });
+        maengelZeigen();
+      };
+      $('c-turm').oninput = maengelZeigen;
+      $('c-turm').onchange = () => safe(async () => {
+        const nr = turmJetzt();
+        const tid = $('c-tower') ? $('c-tower').value : '';
+        speichern();
+        await turmMerken(tid, nr);
+        if (running) await S.saveTime({ id: running.id, tower_no: nr || null });
+      });
+    }
+
     if ($('c-tower') && running) $('c-tower').onchange = () => safe(async () => {
       const tid = $('c-tower').value || null;
-      await S.saveTime({ id: running.id, tower_id: tid, ...siteDest(tid) });
-      savePick(pid, { ...lastPick(pid), tower_id: tid });
+      await S.saveTime({ id: running.id, tower_id: tid, tower_no: null, ...siteDest(tid) });
+      savePick(pid, { ...lastPick(pid), tower_id: tid, tower_no: '' });
       toast(tid ? 'Baustelle geändert' : 'Baustelle entfernt');
       await kmNach(running.id, vonFeld() || running.from_place, zielVon(tid));
       reload();

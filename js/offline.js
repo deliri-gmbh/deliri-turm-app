@@ -186,6 +186,8 @@
     spiegeln('listProfiles', () => 'personen');
     spiegeln('getSettings', () => 'einstellungen');
     spiegeln('listMonthSignoffs', f => 'monat:' + (f.profileId || 'alle') + ':' + f.month);
+    // Offene Maengel muessen am Turm auch ohne Netz sichtbar sein
+    spiegeln('listDefects', f => 'maengel:' + ((f && f.towerId) || 'alle') + ':' + ((f && f.status) || 'alle'));
 
     return h;
   };

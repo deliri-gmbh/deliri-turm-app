@@ -373,3 +373,15 @@ tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
 .netzleiste.gut{background:var(--ok,#1b7f4d)}
 .netzleiste .ghost.small{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
 @media print{.netzleiste{display:none}}
+
+/* Turmnummer und offene Maengel am Turm */
+.turmfeld{width:100%;min-height:60px;font-size:17px;font-family:var(--f-mono);
+  border:1px solid var(--line);border-radius:6px;padding:11px 12px;background:var(--bg);color:var(--ink)}
+.maengelbox{border:2px solid var(--bad,#c0392b);border-radius:8px;padding:16px;margin-top:8px;background:#fff6f5}
+.maengelbox .mtitel{font-weight:700;color:var(--bad,#c0392b);font-size:17px;margin-bottom:8px}
+.maengelbox ul{margin:0 0 12px;padding-left:20px}
+.maengelbox li{margin-bottom:6px;font-size:15px}
+.maengelbox .braucht{color:var(--bad,#c0392b);font-weight:600}
+.maengelbox .mehr{font-size:15px;color:var(--muted);margin-bottom:12px}
+.turmzeile{font-family:var(--f-mono);font-size:15px;font-weight:600;margin:2px 0}
+@media print{.maengelbox{border-color:#000;background:none}}
