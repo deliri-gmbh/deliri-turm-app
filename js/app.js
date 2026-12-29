@@ -871,7 +871,8 @@
   }
 
   // ---------- Meine Zeit / Arbeitszeit eines Mitarbeiters ----------
-  async function viewTime(pid, month, printMode) {
+  async function viewTime(pid, month, printMode, modus, editId) {
+    modus = modus || 'monat';
     const u = S.user();
     if (!u.profileId) { app.innerHTML = header('<div class="sub">Meine Zeit</div>', '#/') + topnav('zeit') + '<main class="wrap"><div class="card"><p><b>Dein Login ist noch keinem Mitarbeiter zugeordnet.</b></p><p class="muted">Bitte melde dich bei Ali.</p></div></main>'; bindLogout(); return; }
     pid = pid || u.profileId;
@@ -942,9 +943,10 @@
         (weekEnd ? `<tr class="weekrow"><td colspan="4">KW ${kw(d)}</td><td class="r num"><b>${hm(weeks[kw(d)])}</b></td><td colspan="${cols - 5}" class="small">${weeks[kw(d)] > ((+person.weekly_hours || 40) + cfg.limits.week_over_h) * 60 ? `⚠ mehr als ${cfg.limits.week_over_h} Überstunden in dieser Woche` : ''}</td></tr>` : '');
     }).join('');
 
-    app.innerHTML = `<div class="noprint">${header(`<div class="sub">${self ? 'Meine Zeit' : 'Arbeitszeit'}</div><div class="brand sm">${esc(person.name)}</div>`, back)}${self ? topnav('zeit') : ''}</div>
-      <main class="wrap timeview">
-        ${self && !printMode ? `<section class="card clock">
+    // --- Seitenteile. Die Startseite zeigt nur die Zeiterfassung, alles andere hat
+    // --- eine eigene Seite, damit am Turm niemand suchen muss.
+    const Teil = {};
+    Teil.uhr = `        ${self && !printMode ? `<section class="card clock">
           ${(() => {
             const st = running ? clockState(running) : 'frei';
             const old = running && running.work_date !== today();
@@ -1023,31 +1025,27 @@
                 <div class="clockbtns"><button type="button" class="ghost" id="c-start">Ohne Anfahrt direkt Arbeit starten</button></div>
               </div>`;
           })()}
-        </section>` : ''}
-
-        ${suggestions.length && !printMode ? `<section class="card sec note">
+        </section>` : ''}`;
+    Teil.vorschlag = `        ${suggestions.length && !printMode ? `<section class="card sec note">
           <h2>Von der Baustelle übernehmen</h2>
           <p class="muted small">Du warst hier als dabei eingetragen. Prüfen, Fahrzeit ergänzen, speichern.</p>
           <ul class="entries">${suggestions.map((w, i) => `<li><div class="row between"><span><b>${fmtDay(w.work_date)}</b> · ${esc(tName(w.tower_id))}</span><span class="mono">${esc(w.start_time)}–${esc(w.end_time)}</span></div>
             <div class="row between"><span class="muted small">Pause ${w.pause_min} min · eingetragen von ${esc(w.created_by_name)}</span><button type="button" class="ghost small" data-sug="${i}">Übernehmen</button></div></li>`).join('')}</ul>
-        </section>` : ''}
-
-        <div class="card daybar noprint">
+        </section>` : ''}`;
+    Teil.monatsleiste = `        <div class="card daybar noprint">
           <a class="ghost small" href="#/zeit/${pid}/${shiftMonth(month, -1)}" aria-label="Vormonat">‹</a>
           <b class="monthname">${esc(monthLabel(month))}</b>
           <a class="ghost small" href="#/zeit/${pid}/${shiftMonth(month, 1)}" aria-label="Nächster Monat">›</a>
-        </div>
-
-        ${locked && !printMode ? '<p class="okmsg small">Dieser Monat ist bestätigt. Änderungen nur noch über Ali.</p>' : ''}
+        </div>`;
+    Teil.tabelle = `        ${locked && !printMode ? '<p class="okmsg small">Dieser Monat ist bestätigt. Änderungen nur noch über Ali.</p>' : ''}
 
         <section class="card sec">
           <h2 class="printonly">${esc(monthLabel(month))}</h2>
           ${days.length ? `<div class="tblwrap"><table class="rep timetbl"><thead><tr><th>Tag</th><th>Zeit</th><th class="r">Pause</th><th class="r">Fahrt</th><th class="r">Std.</th><th>Ort / Art</th>${printMode ? '' : '<th class="noprint"></th>'}</tr></thead><tbody>${rowsHtml}</tbody>
             <tfoot><tr><td colspan="4"><b>Ist ${esc(monthLabel(month))}</b></td><td class="r num"><b>${hm(acc.ist)}</b></td><td colspan="${cols - 5}" class="small">Soll ${hm(acc.soll)} · ${hmSigned(acc.diff)}</td></tr></tfoot></table></div>`
           : '<p class="muted">In diesem Monat noch keine Einträge.</p>'}
-        </section>
-
-        ${editable && !printMode ? `<form class="card sec" id="f-time" data-kind="arbeit">
+        </section>`;
+    Teil.formular = `        ${editable && !printMode ? `<form class="card sec" id="f-time" data-kind="arbeit">
           <h2 id="t-title">Zeit nachtragen</h2>
           <input type="hidden" id="t-id">
           <div class="kindpick" role="group" aria-label="Art">${Object.entries(KINDS).map(([k, l]) => `<label class="crewchip"><input type="radio" name="t-kind" value="${k}" ${k === 'arbeit' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
@@ -1086,9 +1084,8 @@
           <label class="fld only-abs">Stunden pro Tag<input type="number" id="t-hours" value="${dailySoll(person) / 60}" min="0" max="12" step="0.5" inputmode="decimal"><span class="muted small">Ganzer Tag ${dec(dailySoll(person) / 60)} h, halber Tag ${dec(dailySoll(person) / 120)} h. Wochenenden und Feiertage werden übersprungen.</span></label>
           <label class="fld">Notiz<input id="t-note" placeholder="optional"></label>
           <div class="row wrapgap"><button class="primary" type="submit" id="t-save">Speichern</button><button class="ghost" type="button" id="t-cancel" hidden>Abbrechen</button></div>
-        </form>` : ''}
-
-        <div class="summary">
+        </form>` : ''}`;
+    Teil.kennzahlen = `        <div class="summary">
         <div class="rephead printonly"><div><div class="eyebrow">Deliri GmbH · Arbeitszeitaufzeichnung</div><h1>${esc(person.name)}</h1><p class="muted">${esc(monthLabel(month))} · ${dec(+person.weekly_hours || 40)} Stunden/Woche, Gleitzeit</p></div></div>
 
         ${acc.active ? `<div class="kpis five">
@@ -1108,10 +1105,8 @@
           <p class="muted small">Gefahrene km gesamt ${dec(acc.tc.kmAll, 0)}. Sätze laut Einstellungen, Prüfung durch die Lohnverrechnung.</p></div>`
         : `<p class="muted small">Konten (Gleitzeit, Urlaub) werden ab ${fmtDay(acc.start)} gerechnet.</p>`}
         ${warnCount ? `<p class="warn small"><b>${warnCount} Hinweis${warnCount > 1 ? 'e' : ''} zu Pausen, Ruhezeit oder Höchstarbeitszeit.</b> Siehe markierte Tage.</p>` : ''}
-        </div>
-
-
-        <section class="card sec">
+        </div>`;
+    Teil.bestaetigen = `        <section class="card sec">
           <h2>Monat bestätigen</h2>
           ${sign ? `<div class="signed"><b>✓ Bestätigt von ${esc(sign.name)}</b> <span class="muted small">${fmt(sign.signed_at)} · Ist ${hm(sign.total_min)} h</span></div>
               ${changedAfter ? '<p class="warn small">Nach der Bestätigung wurden Einträge geändert.</p>' : ''}
@@ -1119,14 +1114,52 @@
             : `<p class="muted small">Mit der Bestätigung erklärt ${self ? 'du' : esc(person.name)}, dass die Zeiten stimmen. Danach ${self ? 'kannst du' : 'kann der Mitarbeiter'} den Monat nicht mehr ändern.</p>
               ${!printMode ? `<button type="button" class="primary noprint" id="m-sign" ${open.length ? 'disabled' : ''}>Monat ${esc(monthLabel(month))} bestätigen</button>${open.length ? '<p class="muted small">Zuerst laufende Zeit beenden.</p>' : ''}` : ''}`}
           <div class="signs printonly"><div><span></span>Mitarbeiter, Unterschrift</div><div><span></span>Deliri GmbH, Unterschrift</div></div>
-        </section>
-
-        ${!printMode ? `<div class="row wrapgap noprint">
+        </section>`;
+    Teil.export = `        ${!printMode ? `<div class="row wrapgap noprint">
           <button type="button" class="ghost" id="x-print">Drucken / PDF</button>
           <button type="button" class="ghost" id="x-csv">Excel (CSV) herunterladen</button>
-        </div>` : ''}
-        ${u.isAdmin && !printMode ? `<details class="card sec noprint" id="logbox"><summary><b>Änderungsverlauf</b> <span class="muted small">jede Änderung mit Zeitpunkt und Person</span></summary><div id="logbody" class="small muted">Lade …</div></details>` : ''}
-      </main>`;
+        </div>` : ''}`;
+    Teil.log = `        ${u.isAdmin && !printMode ? `<details class="card sec noprint" id="logbox"><summary><b>Änderungsverlauf</b> <span class="muted small">jede Änderung mit Zeitpunkt und Person</span></summary><div id="logbody" class="small muted">Lade …</div></details>` : ''}`;
+
+    // Letzte Arbeitstage als Liste. Keine Tabelle: sieben Spalten passen auf kein Handy.
+    const tageMitEintrag = days.filter(d => stats[d].list.length);
+    const letzte = tageMitEintrag.slice(-12).reverse();
+    const eintragZeile = (d, e) => {
+      const st = stats[d];
+      const ort = [e.tower_id ? tName(e.tower_id) : (e.place || ''), e.tower_no || '', e.activity ? ACTIVITIES[e.activity] : ''].filter(Boolean).join(' · ');
+      const zeit = ABSENT(e.kind) ? KINDS[e.kind] : (e.start_time ? esc(e.start_time) + '–' + (e.end_time ? esc(e.end_time) : 'läuft') : 'läuft');
+      const std = ABSENT(e.kind) ? dec(+e.hours || dailySoll(person) / 60) + ' h' : hm(workMin(e) + (+e.travel_min || 0));
+      const zusatz = [];
+      if (!ABSENT(e.kind)) {
+        if (+e.pause_min) zusatz.push('Pause ' + e.pause_min + ' min');
+        if (+e.travel_min) zusatz.push('Fahrt ' + hm(+e.travel_min) + ' h');
+        if (+e.km) zusatz.push(e.km + ' km');
+      }
+      return `<li class="tagkarte" data-tag="${d}">
+        <div class="tkopf"><span class="tdatum">${esc(wd(d))} ${d.slice(8)}.${d.slice(5,7)}.</span><span class="tstd">${std}</span></div>
+        <div class="tzeit">${zeit}</div>
+        ${ort ? `<div class="tort">${esc(ort)}</div>` : ''}
+        ${zusatz.length ? `<div class="tklein">${esc(zusatz.join(' · '))}</div>` : ''}
+        ${st.warn.length ? `<div class="twarn">\u26a0 ${esc(st.warn.join(' · '))}</div>` : ''}
+        ${editable && !printMode ? `<div class="tbtns"><button type="button" class="ghost small" data-edit="${e.id}">Ändern</button><button type="button" class="ghost small" data-del="${e.id}">Löschen</button></div>` : ''}
+      </li>`;
+    };
+    Teil.tage = `<section class="card sec tageliste">
+        <h2>Deine letzten Tage</h2>
+        ${letzte.length ? `<ul class="tage">${letzte.map(d => stats[d].list.map(e => eintragZeile(d, e)).join('')).join('')}</ul>`
+          : '<p class="muted">Noch nichts erfasst. Oben auf den Knopf tippen, dann läuft die Zeit.</p>'}
+      </section>`;
+    Teil.navi = `<div class="seitennavi noprint">
+        <a class="ghost" href="#/nachtragen">Zeit nachtragen</a>
+        <a class="ghost" href="#/monat/${pid}/${month}">Monat und Auswertung</a>
+      </div>`;
+
+    const inhalt = modus === 'start' ? Teil.uhr + Teil.vorschlag + Teil.tage + Teil.navi
+      : modus === 'nachtragen' ? Teil.formular
+      : Teil.monatsleiste + Teil.tabelle + Teil.kennzahlen + Teil.bestaetigen + Teil.export + Teil.log;
+
+    app.innerHTML = `<div class="noprint">${header(`<div class="sub">${self ? 'Meine Zeit' : 'Arbeitszeit'}</div><div class="brand sm">${esc(person.name)}</div>`, back)}${self ? topnav('zeit') : ''}</div>
+      <main class="wrap timeview"><main class="wrap timeview">${inhalt}</main>`;
     bindLogout();
     if (printMode) { setTimeout(() => window.print(), 400); return; }
 
@@ -1296,7 +1329,8 @@
     const setKind = k => { if (!f) return; f.dataset.kind = ABSENT(k) ? 'abs' : 'arbeit'; const r = document.querySelector(`input[name=t-kind][value=${k}]`); if (r) r.checked = true; };
     document.querySelectorAll('input[name=t-kind]').forEach(r => r.onchange = () => setKind(r.value));
     const fill = e => {
-      if (!f) return;
+      // Das Formular hat eine eigene Seite. Von der Startseite aus dorthin wechseln.
+      if (!f) { if (e && e.id) location.hash = '#/nachtragen/' + e.id; else location.hash = '#/nachtragen'; return; }
       setKind(e.kind || 'arbeit');
       $('t-id').value = e.id || ''; $('t-date').value = e.work_date; $('t-dateto').value = ''; $('t-dateto').disabled = !!e.id;
       $('t-start').value = e.start_time || ''; $('t-end').value = e.end_time || '';
@@ -1357,17 +1391,19 @@
       document.querySelectorAll('[data-alh]').forEach(i => i.addEventListener('input', () => { const c = document.querySelector(`[data-al="${i.dataset.alh}"]`); if (c && i.value) c.checked = true; }));
     }
     const findEntry = id => entries.find(e => e.id === id) || open.find(e => e.id === id);
+    if (editId && f) { const e0 = findEntry(editId); if (e0) fill(e0); }
     document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
       const e = findEntry(b.dataset.edit);
       if (!e) return;
-      const tr = b.closest('tr');
-      // Abwesenheiten und alles ausserhalb der Tabelle gehen weiter ins grosse Formular
-      if (!tr || ABSENT(e.kind)) return fill(e);
-      const offen = document.querySelector('tr.quickrow');
+      const behaelter = b.closest('tr') || b.closest('.tagkarte');
+      // Abwesenheiten gehen weiter ins grosse Formular, dort steht alles
+      if (!behaelter || ABSENT(e.kind)) return fill(e);
+      const offen = document.querySelector('.quickrow');
       if (offen) { const war = offen.dataset.for; offen.remove(); if (war === e.id) return; }
-      const row = document.createElement('tr');
+      const inTabelle = behaelter.tagName === 'TR';
+      const row = document.createElement(inTabelle ? 'tr' : 'div');
       row.className = 'quickrow'; row.dataset.for = e.id;
-      row.innerHTML = `<td colspan="${cols}"><div class="quickwrap">
+      const felder = `<div class="quickwrap">
         <div class="quickfields">
           <label class="fld small">Anreise (h)<input type="number" step="0.25" min="0" id="q-travel" value="${dec((+e.travel_min || 0) / 60, 2)}"></label>
           <label class="fld small">Arbeit von<input type="time" id="q-start" value="${esc(e.start_time || '')}"></label>
@@ -1380,8 +1416,9 @@
             <button type="button" class="ghost small" id="q-more">Alles ändern</button>
             <button type="button" class="primary small" id="q-save">Speichern</button>
           </span>
-        </div></div></td>`;
-      tr.after(row);
+        </div></div>`;
+      row.innerHTML = inTabelle ? `<td colspan="${cols}">${felder}</td>` : felder;
+      behaelter.after(row);
       const num = id => +String($(id).value).replace(',', '.') || 0;
       // Der Umschaltpunkt zwischen Anreise und Arbeit verschiebt sich: kuerzere Anreise heisst frueherer Arbeitsbeginn
       const anfang = e.start_time ? toMin(e.start_time) - (+e.travel_min || 0) : null;
@@ -1754,12 +1791,14 @@
         if (parts[2] === 'protokoll') await viewReport(parts[1]);
         else await viewTower(parts[1], ['tag', 'wls', 'fin', 'maengel', 'info'].includes(parts[2]) ? parts[2] : 'tag');
       } else if (parts[0] === 'tag' && parts[1] && parts[2]) await viewDayReport(parts[1], decodeURIComponent(parts[2]));
-      else if (parts[0] === 'zeit') await viewTime(parts[1] || null, parts[2] || null, parts[3] === 'druck');
+      else if (parts[0] === 'zeit') await viewTime(parts[1] || null, parts[2] || null, parts[3] === 'druck', 'monat');
+      else if (parts[0] === 'monat') await viewTime(parts[1] || null, parts[2] || null, parts[3] === 'druck', 'monat');
+      else if (parts[0] === 'nachtragen') await viewTime(null, null, false, 'nachtragen', parts[1] || null);
       else if (parts[0] === 'team' && parts[1] === 'heute') await viewToday();
       else if (parts[0] === 'team' && parts[1] === 'regie') await viewRegie(parts[2] || null, parts[3] === 'druck', parts[4] ? decodeURIComponent(parts[4]) : '');
       else if (parts[0] === 'team') await viewTeam(parts[1] || null, parts[2] === 'druck');
       else if (parts[0] === 'baustellen') await viewHome();
-      else await viewTime(null, null, false);
+      else await viewTime(null, null, false, 'start');
     } catch (e) { console.error(e); app.innerHTML = header('<div class="sub">Fehler</div>', '#/') + `<main class="wrap"><div class="card"><p><b>Daten konnten nicht geladen werden.</b></p><p class="muted">${esc(e.message || e)}</p><p>Internetverbindung prüfen und Seite neu laden.</p></div></main>`; }
     window.scrollTo(0, 0);
   }

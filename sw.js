@@ -1,6 +1,6 @@
 // Haelt die App auf dem Geraet, damit sie am Turm auch ohne Netz startet.
 // Daten laufen nicht hierueber: die Warteschlange im Store kuemmert sich darum.
-const V = 'deliri-202612291754';
+const V = 'deliri-202612291846';
 
 // Versionsnummer aus V, damit publish.sh nur eine Stelle pflegen muss
 const VER = V.replace('deliri-', '');

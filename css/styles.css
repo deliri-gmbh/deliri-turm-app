@@ -385,3 +385,21 @@ tr.quickrow td{background:#fffaf0;border-top:2px solid var(--yellow)}
 .maengelbox .mehr{font-size:15px;color:var(--muted);margin-bottom:12px}
 .turmzeile{font-family:var(--f-mono);font-size:15px;font-weight:600;margin:2px 0}
 @media print{.maengelbox{border-color:#000;background:none}}
+
+/* ---- Tagesliste: eine Karte pro Eintrag statt einer Tabelle mit sieben Spalten ---- */
+.tageliste h2{margin-bottom:12px}
+ul.tage{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.tagkarte{border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--paper)}
+.tagkarte .tkopf{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.tagkarte .tdatum{font-family:var(--f-cond,inherit);font-weight:700;font-size:19px;letter-spacing:.02em}
+.tagkarte .tstd{font-family:var(--f-mono);font-weight:700;font-size:21px;white-space:nowrap}
+.tagkarte .tzeit{font-family:var(--f-mono);font-size:17px;margin-top:4px}
+.tagkarte .tort{font-size:17px;margin-top:6px;font-weight:500}
+.tagkarte .tklein{font-size:15px;color:var(--muted);margin-top:4px}
+.tagkarte .twarn{font-size:15px;color:var(--bad,#c0392b);font-weight:600;margin-top:8px}
+.tagkarte .tbtns{display:flex;gap:24px;margin-top:14px}
+.tagkarte .tbtns .ghost.small{flex:1;justify-content:center;min-height:52px}
+.quickrow:not(tr){margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--bg)}
+.seitennavi{display:grid;gap:16px;margin-top:8px}
+.seitennavi .ghost{justify-content:center;min-height:60px;font-size:17px}
+@media print{.tageliste,.seitennavi{display:none}}
