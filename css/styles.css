@@ -403,3 +403,15 @@ ul.tage{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .seitennavi{display:grid;gap:16px;margin-top:8px}
 .seitennavi .ghost{justify-content:center;min-height:60px;font-size:17px}
 @media print{.tageliste,.seitennavi{display:none}}
+
+/* ---- Stempeluhr: farbige Flaeche solange etwas laeuft, Zeit gross ---- */
+.bigwrap.aktiv{background:var(--navy);color:#fff;margin:-20px -16px 0;padding:28px 16px 20px;border-radius:12px 12px 0 0}
+.bigwrap.aktiv .eyebrow{color:rgba(255,255,255,.75)}
+.bigwrap.aktiv .fldlabel,.bigwrap.aktiv .clocknote{color:rgba(255,255,255,.8)}
+.laufzeit{font-family:var(--f-mono);font-size:58px;font-weight:500;line-height:1.05;letter-spacing:-.02em;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.laufinfo{font-size:15px;opacity:.8;margin-bottom:20px}
+.bigwrap.aktiv .crewchip span{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff}
+.bigwrap.aktiv .crewchip input:checked+span{background:var(--yellow);color:var(--navy);border-color:var(--yellow)}
+.bigwrap.aktiv select,.bigwrap.aktiv input,.bigwrap.aktiv .turmfeld{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);color:#fff}
+.bigwrap.aktiv .ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
+.bigwrap.aktiv .maengelbox{background:rgba(255,255,255,.95);color:var(--ink)}

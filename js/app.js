@@ -968,6 +968,8 @@
               <div id="c-maengel"></div>
               <div class="sitepick"><span class="fldlabel">Welche Arbeit?</span>${actChips('c-act', running ? running.activity : (lp.activity || ''))}</div>
               ${ortfeld('c-from', 'Von wo bist du gestartet?', running ? (running.from_place || '') : (lp.from_place || lastPlace()))}`;
+            // Die laufende Zeit gross: aus drei Metern erkennbar, ob und wie lange etwas laeuft
+            const grosszeit = (min, unten) => `<div class="laufzeit" data-seit="${min}">${hm(min)}</div><div class="laufinfo">${unten}</div>`;
             const big = (id, cls, l1, l2) => `<button type="button" class="bigbtn ${cls}" id="${id}"><span class="bl1">${l1}</span><span class="bl2">${l2}</span></button>`;
 
             if (old) {
@@ -986,31 +988,31 @@
               </div>`;
             }
 
-            if (st === 'anreise') return `<div class="bigwrap">
-                <div class="eyebrow">Arbeitsweg läuft seit ${esc(running.travel_started)}</div>
+            if (st === 'anreise') return `<div class="bigwrap aktiv">
+                <div class="eyebrow">Du bist unterwegs</div>
+                ${grosszeit(travelSoFar(running), 'seit ' + esc(running.travel_started) + (running.to_place ? ' · Ziel ' + esc(running.to_place) : ''))}
                 ${big('c-arrive', '', 'Arbeit', 'starten')}
-                <div class="clocknote">Fahrzeit bisher ${hm(travelSoFar(running))} h${running.from_place ? ' · ab ' + esc(running.from_place) : ''}${running.to_place ? ' · Ziel ' + esc(running.to_place) : ''}</div>
                 ${pick}
               </div>`;
 
-            if (st === 'abreise') return `<div class="bigwrap">
-                <div class="eyebrow">Heimweg läuft seit ${esc(running.travel_started)}</div>
+            if (st === 'abreise') return `<div class="bigwrap aktiv">
+                <div class="eyebrow">Du bist auf dem Heimweg</div>
+                ${grosszeit(travelSoFar(running), 'seit ' + esc(running.travel_started) + ' · Arbeit war ' + esc(running.start_time || '') + '–' + esc(running.end_time))}
                 ${big('c-home', 'stop', 'Angekommen', 'Heimweg beenden')}
-                <div class="clocknote">Arbeit ${esc(running.start_time || '')}–${esc(running.end_time)} · Fahrzeit bisher ${hm(travelSoFar(running))} h</div>
                 ${pick}
               </div>`;
 
-            if (onPause) return `<div class="bigwrap">
-                <div class="eyebrow">Pause seit ${esc(running.pause_started)}</div>
+            if (onPause) return `<div class="bigwrap aktiv">
+                <div class="eyebrow">Du bist in der Pause</div>
+                ${grosszeit(workMin(running), 'Pause seit ' + esc(running.pause_started) + ' · Arbeit seit ' + esc(running.start_time))}
                 ${big('c-pause-end', '', 'Weiter', 'Pause beenden')}
-                <div class="clocknote">Arbeit seit ${esc(running.start_time)} · bisher ${hm(workMin(running))} h</div>
                 ${pick}
               </div>`;
 
-            if (st === 'arbeit') return `<div class="bigwrap">
-                <div class="eyebrow">Arbeit läuft seit ${esc(running.start_time)}</div>
+            if (st === 'arbeit') return `<div class="bigwrap aktiv">
+                <div class="eyebrow">Du arbeitest gerade</div>
+                ${grosszeit(workMin(running), 'seit ' + esc(running.start_time) + (running.travel_min ? ' · Anfahrt ' + hm(running.travel_min) + ' h' : ''))}
                 ${big('c-stop-travel', 'stop', 'Feierabend', 'beenden + Heimweg')}
-                <div class="clocknote">Bisher ${hm(workMin(running))} h${running.travel_min ? ' · Anfahrt ' + hm(running.travel_min) + ' h' : ''}</div>
                 ${pick}
                 <div class="clockbtns">
                   <button type="button" class="ghost" id="c-pause">Pause starten</button>
@@ -1391,6 +1393,18 @@
       document.querySelectorAll('[data-alh]').forEach(i => i.addEventListener('input', () => { const c = document.querySelector(`[data-al="${i.dataset.alh}"]`); if (c && i.value) c.checked = true; }));
     }
     const findEntry = id => entries.find(e => e.id === id) || open.find(e => e.id === id);
+    // Laufende Zeit jede Minute weiterzaehlen, ohne die Seite neu zu bauen
+    if (document.querySelector('.laufzeit')) {
+      clearInterval(window.__laufuhr);
+      window.__laufuhr = setInterval(() => {
+        const el = document.querySelector('.laufzeit');
+        if (!el) { clearInterval(window.__laufuhr); return; }
+        const r = open[0]; if (!r) return;
+        const stNow = clockState(r);
+        const min = r.pause_started ? workMin(r) : stNow === 'arbeit' ? workMin(r) : travelSoFar(r);
+        el.textContent = hm(min);
+      }, 30000);
+    }
     if (editId && f) { const e0 = findEntry(editId); if (e0) fill(e0); }
     document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
       const e = findEntry(b.dataset.edit);
