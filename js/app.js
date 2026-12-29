@@ -1166,7 +1166,8 @@
     if (printMode) { setTimeout(() => window.print(), 400); return; }
 
     const $ = id => document.getElementById(id);
-    const reload = () => viewTime(pid, month);
+    // Nach einer Aktion auf derselben Seite bleiben, nicht zur Monatsansicht springen
+    const reload = () => viewTime(pid, month, false, modus, editId);
     const base = { profile_id: pid };
 
     // Stempeluhr
