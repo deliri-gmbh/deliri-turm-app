@@ -426,7 +426,7 @@ ul.tage{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .ablauffeld .fld:first-of-type{margin-top:4px}
 .abmark{display:block;font-size:15px;color:var(--muted);margin-bottom:4px}
 .ab-paar{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.ab-paar .fld{margin-top:12px}
+.ab-paar .fld,.ab-paar .fld:first-of-type{margin-top:12px}
 .ablaufsumme{margin-top:14px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;font-size:17px;line-height:1.6}
 .ablaufsumme b{font-weight:700}
 .pauseWarn{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);color:var(--warn);font-size:15px}
