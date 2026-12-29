@@ -36,6 +36,43 @@
     document.body.appendChild(t);
     setTimeout(() => t.remove(), bad ? 6000 : 2200);
   }
+  // Zeigt an, was noch nicht beim Server ist. Regel: jede Aktion gibt sichtbare Rueckmeldung.
+  function netzleiste() {
+    const el = document.getElementById('netz');
+    if (!el) return;
+    const wartend = typeof S.wartend === 'function' ? S.wartend() : 0;
+    const sendet = typeof S.sendetGerade === 'function' && S.sendetGerade();
+    const offline = !navigator.onLine;
+
+    if (!wartend && !offline) {
+      if (el.dataset.war === 'ja') {
+        el.className = 'netzleiste gut';
+        el.innerHTML = '<span>\u2713 Alles gespeichert und gesendet.</span>';
+        el.hidden = false;
+        clearTimeout(netzleiste._t);
+        netzleiste._t = setTimeout(() => { el.hidden = true; el.dataset.war = ''; }, 4000);
+      } else el.hidden = true;
+      return;
+    }
+
+    el.dataset.war = 'ja';
+    clearTimeout(netzleiste._t);
+    el.hidden = false;
+    const was = wartend === 1 ? 'Ein Eintrag wartet' : wartend + ' Einträge warten';
+    if (sendet) {
+      el.className = 'netzleiste';
+      el.innerHTML = '<span>' + was + ' \u00b7 wird gerade gesendet \u2026</span>';
+    } else if (offline) {
+      el.className = 'netzleiste';
+      el.innerHTML = '<span>Kein Netz. ' + (wartend ? was + ' auf dem Gerät und geht' : 'Deine Eingaben bleiben gespeichert und gehen') + ' raus, sobald du wieder Empfang hast.</span>';
+    } else {
+      el.className = 'netzleiste';
+      el.innerHTML = '<span>' + was + ' auf dem Gerät.</span><button type="button" class="ghost small" id="netz-senden">Jetzt senden</button>';
+      const b = document.getElementById('netz-senden');
+      if (b) b.onclick = () => { b.disabled = true; b.textContent = 'Sendet \u2026'; S.jetztSenden && S.jetztSenden(); };
+    }
+  }
+
   async function safe(fn) {
     try { return await fn(); }
     catch (e) { console.error(e); toast('Fehler: ' + (e.message || e) + '. Internetverbindung prüfen und nochmal versuchen.', true); }
@@ -1656,5 +1693,16 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 
   window.addEventListener('hashchange', render);
+  let zuletztWartend = -1;
+  if (typeof S.onWarteschlange === 'function') S.onWarteschlange(() => {
+    const w = S.wartend();
+    netzleiste();
+    // Alles draussen: einmal frisch laden, damit die Liste die Server-Nummern bekommt
+    if (zuletztWartend > 0 && w === 0 && !S.sendetGerade()) render();
+    zuletztWartend = w;
+  });
+  addEventListener('online', netzleiste);
+  addEventListener('offline', netzleiste);
+  netzleiste();
   S.init(render).then(render);
 })();

@@ -255,5 +255,6 @@
     };
   }
 
-  window.store = useSupabase ? supabaseStore() : localStore();
+  const basis = useSupabase ? supabaseStore() : localStore();
+  window.store = (useSupabase && window.offlineHuelle) ? window.offlineHuelle(basis) : basis;
 })();
