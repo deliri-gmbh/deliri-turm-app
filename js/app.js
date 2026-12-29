@@ -1230,7 +1230,8 @@
     if ($('c-turm')) {
       const speichern = () => {
         const nr = turmJetzt();
-        savePick(pid, { ...lastPick(pid), tower_no: nr });
+        // Baustelle mitspeichern, sonst findet das Mangelformular die Vorbelegung nicht
+        savePick(pid, { ...lastPick(pid), tower_id: ($('c-tower') ? $('c-tower').value : '') || null, tower_no: nr });
         maengelZeigen();
       };
       $('c-turm').oninput = maengelZeigen;
