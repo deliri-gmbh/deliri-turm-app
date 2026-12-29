@@ -1447,8 +1447,8 @@
     if ($('m-unsign')) twoTap($('m-unsign'), 'Bestätigung aufheben', () => safe(async () => { await S.unsignMonth(sign.id); reload(); }));
 
     // Export
-    $('x-print').onclick = () => { location.hash = '#/zeit/' + pid + '/' + month + '/druck'; };
-    $('x-csv').onclick = () => {
+    if ($('x-print')) $('x-print').onclick = () => { location.hash = '#/zeit/' + pid + '/' + month + '/druck'; };
+    if ($('x-csv')) $('x-csv').onclick = () => {
       const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', h2 = m => (m / 60).toFixed(2).replace('.', ',');
       const al = cfg.allowances || [];
       const lines = [['Mitarbeiter', 'Datum', 'Wochentag', 'Art', 'Beginn', 'Ende', 'Pause (min)', 'Fahrzeit (min)', 'Stunden', 'Baustelle / Ort', 'Arbeit', 'Abfahrtsort', 'Ankunftsort', 'Land', 'km', 'Fahrzeug', 'Dienstreise', 'Nächtigung', ...al.map(a => a.name + (a.unit === 'stunde' ? ' (h)' : ' (Tage)')), 'Notiz', 'Hinweise'].map(q).join(';')];
