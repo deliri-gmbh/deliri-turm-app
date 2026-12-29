@@ -40,7 +40,8 @@
   function netzleiste() {
     const el = document.getElementById('netz');
     if (!el) return;
-    const wartend = typeof S.wartend === 'function' ? S.wartend() : 0;
+    if (typeof S.wartend !== 'function') { el.hidden = true; return; }  // Demo: alles bleibt ohnehin lokal
+    const wartend = S.wartend();
     const sendet = typeof S.sendetGerade === 'function' && S.sendetGerade();
     const offline = !navigator.onLine;
 
