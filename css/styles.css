@@ -418,3 +418,18 @@ ul.tage{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 /* Auf der dunklen Flaeche braucht der Feierabend-Knopf Gegenfarbe, sonst verschwindet er */
 .bigwrap.aktiv .bigbtn.stop{background:#fff;color:var(--navy);box-shadow:0 6px 0 rgba(0,0,0,.35)}
 .bigwrap.aktiv .bigbtn:not(.stop){box-shadow:0 6px 0 rgba(0,0,0,.35)}
+
+/* ---------- Tagesablauf: Anreise, Arbeit, Pause, Abreise ---------- */
+.ablaufsumme{margin-top:14px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;font-size:17px;line-height:1.6}
+.ablaufsumme b{font-weight:700}
+.pauseWarn{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);color:var(--warn);font-size:15px}
+.pauseWarn button{margin-top:10px}
+.abschnitte{list-style:none;margin:10px 0 0;padding:0}
+.abschnitte li{display:grid;grid-template-columns:84px 1fr auto;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.abschnitte li:last-child{border-bottom:0}
+.abname{font-size:15px;color:var(--muted)}
+.ab-arbeit .abname{color:var(--ink);font-weight:600}
+.abzeit{font-family:var(--f-mono);font-size:17px}
+.abmin{font-family:var(--f-mono);font-size:17px;font-weight:600;text-align:right}
+.ab-pause .abzeit,.ab-pause .abmin{opacity:.65}
+@media print{.abschnitte li{padding:2px 0}.ablaufsumme{display:none}}

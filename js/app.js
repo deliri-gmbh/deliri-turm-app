@@ -700,6 +700,13 @@
   const spanMin = e => { if (!e.start_time || !e.end_time) return 0; let d = toMin(e.end_time) - toMin(e.start_time); if (d < 0) d += 1440; return d; };
   // Taggeld: je angefangene Stunde der Stundensatz, ab der Mindestdauer, höchstens die Höchststunden je Tag
   const dietFor = (cfg, min, rateH) => min > 0 && min / 60 >= (+cfg.diet_min_hours || 0) ? Math.min(Math.ceil(min / 60), +cfg.diet_max_hours || 12) * rateH : 0;
+  // Dauer der Dienstreise: von der Abfahrt bis zur Rückkehr, sonst von Arbeitsbeginn bis Arbeitsende
+  function reiseSpanne(e) {
+    const von = e.travel_start || e.start_time, bis = e.home_time || e.end_time;
+    if (!von || !bis) return null;
+    let a = toMin(von), b = toMin(bis); if (b < a) b += 1440;
+    return { von: a, bis: b };
+  }
   function travelCosts(cfg, entries) {
     const byDay = {};
     entries.filter(e => (e.kind || 'arbeit') === 'arbeit').forEach(e => (byDay[e.work_date] = byDay[e.work_date] || []).push(e));
@@ -715,8 +722,27 @@
       const at = cfg.countries.find(c => c.code === 'AT') || { rate_h: 2.5, nacht: 17 };
       const fr = foreign ? (cfg.countries.find(c => c.code === foreign) || at) : null;
       if (trips.length) {
-        const dur = trips.reduce((a, e) => a + spanMin(e) + (+e.travel_min || 0), 0);
-        if (fr) r.dAusland += dietFor(cfg, dur, +fr.rate_h || 0); else r.dInland += dietFor(cfg, dur, +at.rate_h || 0);
+        // Reisedauer je Eintrag auf Inland und Ausland aufteilen, Grenze entscheidet
+        let mIn = 0, mAus = 0;
+        trips.forEach(e => {
+          const sp = reiseSpanne(e);
+          const dauer = sp ? sp.bis - sp.von : spanMin(e) + (+e.travel_min || 0);
+          if (!fr) { mIn += dauer; return; }
+          if (!sp || !e.border_in) { mAus += dauer; return; }   // ohne Grenzzeit zählt der Tag als Auslandstag
+          let bIn = toMin(e.border_in); if (bIn < sp.von) bIn += 1440;
+          let bOut = e.border_out ? toMin(e.border_out) : null; if (bOut !== null && bOut < bIn) bOut += 1440;
+          const ausEnde = bOut === null ? sp.bis : Math.min(bOut, sp.bis);
+          mAus += Math.max(0, ausEnde - Math.max(bIn, sp.von));
+          mIn += Math.max(0, Math.min(bIn, sp.bis) - sp.von) + Math.max(0, sp.bis - ausEnde);
+        });
+        // Höchststunden gelten für den ganzen Tag. Auslandsstunden zuerst, sie sind die teureren.
+        const maxH = +cfg.diet_max_hours || 12, minH = +cfg.diet_min_hours || 0;
+        const hAus = mAus > 0 ? Math.min(Math.ceil(mAus / 60), maxH) : 0;
+        const hIn = mIn > 0 ? Math.min(Math.ceil(mIn / 60), Math.max(0, maxH - hAus)) : 0;
+        if ((mAus + mIn) / 60 >= minH) {
+          r.dAusland += hAus * (+(fr || at).rate_h || 0);
+          r.dInland += hIn * (+at.rate_h || 0);
+        }
       }
       if (list.some(e => e.overnight)) { if (fr) r.nAusland += +fr.nacht || 0; else r.nInland += +at.nacht || 0; }
     });
@@ -806,11 +832,39 @@
     Object.entries(ACTIVITIES).map(([k, l]) => `<label class="crewchip"><input type="radio" name="${id}" value="${k}" ${sel === k ? 'checked' : ''}><span>${l}</span></label>`).join('') +
     `</div>`;
 
+  // ---------- Tagesablauf in Abschnitten ----------
+  // Anreise = travel_start bis start_time, Arbeit = start_time bis end_time, Abreise = end_time bis home_time
+  const diffMin = (a, b) => { if (!a || !b) return 0; let d = toMin(b) - toMin(a); if (d < 0) d += 1440; return d; };
+  const hinMin = e => diffMin(e.travel_start, e.start_time);
+  const rueckMin = e => diffMin(e.end_time, e.home_time);
+  // Fahrzeit gesamt: aus den Uhrzeiten, sonst der alte Zahlenwert aus Altdaten
+  const fahrtMin = e => (e.travel_start || e.home_time) ? hinMin(e) + rueckMin(e) : (+e.travel_min || 0);
+  // Die Abschnitte eines Eintrags, in der Reihenfolge des Tages
+  function abschnitte(e) {
+    const a = [];
+    if (e.travel_start && e.start_time) a.push({ art: 'anreise', von: e.travel_start, bis: e.start_time, min: hinMin(e) });
+    if (e.start_time && e.end_time) {
+      if (e.pause_from && e.pause_to) {
+        a.push({ art: 'arbeit', von: e.start_time, bis: e.pause_from, min: diffMin(e.start_time, e.pause_from) });
+        a.push({ art: 'pause', von: e.pause_from, bis: e.pause_to, min: diffMin(e.pause_from, e.pause_to) });
+        a.push({ art: 'arbeit', von: e.pause_to, bis: e.end_time, min: diffMin(e.pause_to, e.end_time) });
+      } else {
+        a.push({ art: 'arbeit', von: e.start_time, bis: e.end_time, min: spanMin(e) - (+e.pause_min || 0) });
+      }
+    }
+    if (e.end_time && e.home_time) a.push({ art: 'abreise', von: e.end_time, bis: e.home_time, min: rueckMin(e) });
+    return a;
+  }
+  const ABSCHNITT_NAME = { anreise: 'Anreise', arbeit: 'Arbeit', pause: 'Pause', abreise: 'Abreise' };
+
   // Stempeluhr-Zustand: Anreise, Arbeit oder Abreise
   const clockState = e => e.travel_started && !e.start_time ? 'anreise' : e.travel_started && e.end_time ? 'abreise' : 'arbeit';
   const travelSoFar = e => { if (!e.travel_started) return 0; let q = toMin(nowHM()) - toMin(e.travel_started); if (q < 0 || e.work_date !== today() && clockState(e) === 'anreise') q += 1440; return q; };
-  // Automatische Pause: ab mehr als 6 h Arbeit mindestens 30 min (gibt neue Pause zurück oder 0)
-  const autoPause = e => { if (!e.start_time || !e.end_time) return 0; const span = spanMin(e); return span - (+e.pause_min || 0) > 360 && (+e.pause_min || 0) < 30 ? 30 : 0; };
+  // Pflichtpause: ab mehr als 6 h Arbeit eine Stunde Mittagspause (Firmenregel, strenger als die 30 min des AZG)
+  const PFLICHTPAUSE = 60;
+  const pausePflicht = e => !ABSENT(e.kind) && e.start_time && e.end_time && spanMin(e) - (+e.pause_min || 0) > 360;
+  const pauseFehlt = e => pausePflicht(e) && (+e.pause_min || 0) < PFLICHTPAUSE;
+  const autoPause = e => pauseFehlt(e) ? PFLICHTPAUSE : 0;
 
   // Tageswerte und Hinweise nach AZG
   function dayStats(entries, prevEntries, cfg) {
@@ -822,9 +876,10 @@
     Object.keys(days).sort().forEach(d => {
       const list = days[d], timed = list.filter(e => !ABSENT(e.kind));
       const work = timed.reduce((s, e) => s + workMin(e), 0), pause = timed.reduce((s, e) => s + (+e.pause_min || 0), 0);
-      const travel = timed.reduce((s, e) => s + (+e.travel_min || 0), 0), warn = [];
+      const hin = timed.reduce((s, e) => s + hinMin(e), 0), rueck = timed.reduce((s, e) => s + rueckMin(e), 0);
+      const travel = (hin || rueck) ? hin + rueck : timed.reduce((s, e) => s + (+e.travel_min || 0), 0), warn = [];
       if (timed.length) {
-        if (work > 360 && pause < 30) warn.push('Pause unter 30 min bei über 6 h');
+        if (work > 360 && pause < PFLICHTPAUSE) warn.push('Mittagspause unter 1 h bei über 6 h');
         if (work > lim.day_h * 60) warn.push(`Über ${lim.day_h} h am Tag`);
         if (new Date(d + 'T12:00').getDay() === 0) warn.push('Arbeit am Sonntag');
         if (holidayName(d)) warn.push('Arbeit am Feiertag');
@@ -833,7 +888,7 @@
         const le = pl.length ? lastEnd(pl) : null, fs = Math.min(...timed.filter(e => e.start_time).map(e => toMin(e.start_time)));
         if (le !== null && isFinite(fs) && (fs + 1440 - le) < 660) warn.push('Ruhezeit unter 11 h');
       }
-      out[d] = { list, work, pause, travel, warn, overnight: list.some(e => e.overnight) };
+      out[d] = { list, work, pause, travel, hin, rueck, warn, overnight: list.some(e => e.overnight) };
     });
     return out;
   }
@@ -1049,7 +1104,7 @@
         </section>`;
     Teil.formular = `        ${editable && !printMode ? `<form class="card sec" id="f-time" data-kind="arbeit">
           <h2 id="t-title">Zeit nachtragen</h2>
-          <input type="hidden" id="t-id">
+          <input type="hidden" id="t-id"><input type="hidden" id="t-travelold" value="0">
           <div class="kindpick" role="group" aria-label="Art">${Object.entries(KINDS).map(([k, l]) => `<label class="crewchip"><input type="radio" name="t-kind" value="${k}" ${k === 'arbeit' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
           <div class="two">
             <label class="fld">Datum<input type="date" id="t-date" value="${month === today().slice(0, 7) ? today() : from}" required></label>
@@ -1057,13 +1112,23 @@
             <label class="fld only-work">Baustelle<select id="t-tower">${towerOpts('')}</select></label>
           </div>
           <div class="only-work"><span class="fldlabel">Welche Arbeit?</span>${actChips('t-act', '')}</div>
-          <div class="three only-work">
-            <label class="fld">Von<input type="time" id="t-start" value="07:00"></label>
-            <label class="fld">Bis<input type="time" id="t-end" value="17:00"></label>
-            <label class="fld">Pause (min)<input type="number" id="t-pause" value="30" min="0" step="5" inputmode="numeric"></label>
-          </div>
+          <fieldset class="crew only-work" id="t-ablauf"><legend>Tagesablauf</legend>
+            <div class="two">
+              <label class="fld">Abfahrt<input type="time" id="t-travelstart"></label>
+              <label class="fld">Arbeitsbeginn<input type="time" id="t-start" value="07:00"></label>
+            </div>
+            <div class="two">
+              <label class="fld">Pause von<input type="time" id="t-pfrom"></label>
+              <label class="fld">Pause bis<input type="time" id="t-pto"></label>
+            </div>
+            <div class="two">
+              <label class="fld">Arbeitsende<input type="time" id="t-end" value="17:00"></label>
+              <label class="fld">Zurück daheim<input type="time" id="t-home"></label>
+            </div>
+            <label class="fld">Pause gesamt (min)<input type="number" id="t-pause" value="60" min="0" step="5" inputmode="numeric"></label>
+            <div id="t-summe" class="ablaufsumme" aria-live="polite"></div>
+          </fieldset>
           <div class="two only-work">
-            <label class="fld">Fahrzeit (min)<input type="number" id="t-travel" value="0" min="0" step="5" inputmode="numeric"></label>
             <label class="fld">Ort (wenn keine Baustelle)<input id="t-loc" placeholder="z.B. Büro, Lager, Schulung"></label>
           </div>
           <fieldset class="crew trip only-work"><legend>Fahrt und Diäten</legend>
@@ -1077,6 +1142,11 @@
               <label class="fld">Fahrzeug<select id="t-veh"><option value="firma">Firmenwagen</option><option value="privat">Privatauto (km-Geld)</option><option value="keins">Mitfahrer / kein Auto</option></select></label>
               <label class="fld">Zielland<select id="t-cc"><option value="AT">Österreich</option>${cfg.countries.map(c => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select></label>
             </div>
+            <div class="two" id="t-grenze" hidden>
+              <label class="fld">Grenze hin<input type="time" id="t-bin"></label>
+              <label class="fld">Grenze zurück<input type="time" id="t-bout"></label>
+            </div>
+            <p class="muted small" id="t-grenzeinfo" hidden>Ab dem Grenzübertritt gilt der Auslandssatz, nach der Rückfahrt wieder der Inlandssatz.</p>
             <label class="confirm"><input type="checkbox" id="t-trip"> Dienstreise, Diäten berechnen</label>
             <label class="confirm"><input type="checkbox" id="t-night"> Nächtigung auswärts</label>
           </fieldset>
@@ -1130,16 +1200,22 @@
       const st = stats[d];
       const ort = [e.tower_id ? tName(e.tower_id) : (e.place || ''), e.tower_no || '', e.activity ? ACTIVITIES[e.activity] : ''].filter(Boolean).join(' · ');
       const zeit = ABSENT(e.kind) ? KINDS[e.kind] : (e.start_time ? esc(e.start_time) + '–' + (e.end_time ? esc(e.end_time) : 'läuft') : 'läuft');
-      const std = ABSENT(e.kind) ? dec(+e.hours || dailySoll(person) / 60) + ' h' : hm(workMin(e) + (+e.travel_min || 0));
+      const std = ABSENT(e.kind) ? dec(+e.hours || dailySoll(person) / 60) + ' h' : hm(workMin(e) + fahrtMin(e));
+      const teile = ABSENT(e.kind) ? [] : abschnitte(e);
       const zusatz = [];
       if (!ABSENT(e.kind)) {
-        if (+e.pause_min) zusatz.push('Pause ' + e.pause_min + ' min');
-        if (+e.travel_min) zusatz.push('Fahrt ' + hm(+e.travel_min) + ' h');
+        if (+e.pause_min && !teile.some(t => t.art === 'pause')) zusatz.push('Pause ' + e.pause_min + ' min');
+        if (!teile.length && fahrtMin(e)) zusatz.push('Fahrt ' + hm(fahrtMin(e)) + ' h');
         if (+e.km) zusatz.push(e.km + ' km');
+        if (e.border_in) zusatz.push('Grenze ' + esc(e.border_in) + (e.border_out ? ' / ' + esc(e.border_out) : ''));
       }
+      // Wenn der Tag in Abschnitten erfasst ist, die Kette zeigen statt einer Spanne
+      const kette = teile.length > 1 ? `<ul class="abschnitte">` + teile.map(t =>
+        `<li class="ab-${t.art}"><span class="abname">${ABSCHNITT_NAME[t.art]}</span><span class="abzeit">${esc(t.von)}–${esc(t.bis)}</span><span class="abmin">${hm(t.min)}</span></li>`).join('') +
+        `</ul><div class="tklein">Arbeit ${hm(workMin(e))}${hinMin(e) ? ' · Anreise ' + hm(hinMin(e)) : ''}${rueckMin(e) ? ' · Abreise ' + hm(rueckMin(e)) : ''}</div>` : '';
       return `<li class="tagkarte" data-tag="${d}">
         <div class="tkopf"><span class="tdatum">${esc(wd(d))} ${d.slice(8)}.${d.slice(5,7)}.</span><span class="tstd">${std}</span></div>
-        <div class="tzeit">${zeit}</div>
+        ${kette || `<div class="tzeit">${zeit}</div>`}
         ${ort ? `<div class="tort">${esc(ort)}</div>` : ''}
         ${zusatz.length ? `<div class="tklein">${esc(zusatz.join(' · '))}</div>` : ''}
         ${st.warn.length ? `<div class="twarn">\u26a0 ${esc(st.warn.join(' · '))}</div>` : ''}
@@ -1210,7 +1286,7 @@
       const tid = $('c-tower').value || null, von = vonFeld();
       savePick(pid, { tower_id: tid, tower_no: turmJetzt(), activity: actVal('c-act'), from_place: von });
       await turmMerken(tid, turmJetzt());
-      const neu = await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), tower_id: tid, tower_no: turmJetzt() || null, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: von });
+      const neu = await S.saveTime({ ...base, kind: 'arbeit', status: 'genehmigt', work_date: today(), start_time: null, travel_started: nowHM(), travel_start: nowHM(), tower_id: tid, tower_no: turmJetzt() || null, activity: actVal('c-act'), trip: !!tid, ...siteDest(tid), from_place: von });
       toast('Arbeitsweg gestartet ' + nowHM());
       await kmNach(neu.id, von, zielVon(tid));
       reload();
@@ -1219,7 +1295,10 @@
       // Ziel ist die Adresse der gewaehlten Baustelle, die ist ja hinterlegt
       const tid = $('c-tower') ? ($('c-tower').value || null) : running.tower_id;
       const ziel = zielVon(tid) || running.to_place || null, von = vonFeld() || running.from_place || null;
-      await S.saveTime({ id: running.id, tower_id: tid, activity: actVal('c-act') || running.activity || null, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, start_time: nowHM(), from_place: von, to_place: ziel });
+      const anPatch = { id: running.id, tower_id: tid, activity: actVal('c-act') || running.activity || null, travel_started: null, start_time: nowHM(), from_place: von, to_place: ziel };
+      anPatch.travel_start = running.travel_start || running.travel_started || null;
+      anPatch.travel_min = hinMin({ ...running, ...anPatch }) + rueckMin({ ...running, ...anPatch });
+      await S.saveTime(anPatch);
       toast('Angekommen. Arbeit gestartet ' + nowHM());
       await kmNach(running.id, von, ziel);
       reload();
@@ -1290,7 +1369,9 @@
     });
     if ($('c-home')) $('c-home').onclick = () => safe(async () => {
       const hin = +running.km || 0;
-      await S.saveTime({ id: running.id, travel_min: (+running.travel_min || 0) + travelSoFar(running), travel_started: null, ...(hin ? { km: hin * 2 } : {}) });
+      const heim = { id: running.id, travel_started: null, home_time: nowHM(), ...(hin ? { km: hin * 2 } : {}) };
+      heim.travel_min = hinMin({ ...running, ...heim }) + rueckMin({ ...running, ...heim });
+      await S.saveTime(heim);
       toast('Heimweg beendet ' + nowHM() + '. Fahrzeit gespeichert' + (hin ? ', Rückfahrt dazugerechnet.' : '.'));
       reload();
     });
@@ -1305,7 +1386,7 @@
       if (running.pause_started) { let q = toMin(v) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
       const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
       await S.saveTime(patch);
-      toast(fmtDay(running.work_date) + ' abgeschlossen, Ende ' + v + (auto ? '. Pause auf 30 min ergänzt (Pflicht ab 6 h).' : '.'));
+      toast(fmtDay(running.work_date) + ' abgeschlossen, Ende ' + v + (auto ? '. Pause auf 1 h ergänzt (Pflicht ab 6 h).' : '.'));
       reload();
     });
     if ($('c-pause')) $('c-pause').onclick = () => safe(async () => { await S.saveTime({ id: running.id, pause_started: nowHM() }); reload(); });
@@ -1317,13 +1398,13 @@
       const patch = { id: running.id, end_time: nowHM() };
       if (running.pause_started) { let q = toMin(nowHM()) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
       const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
-      await S.saveTime(patch); toast('Arbeit beendet ' + nowHM() + (auto ? '. Pause auf 30 min ergänzt (Pflicht ab 6 h).' : '')); reload();
+      await S.saveTime(patch); toast('Arbeit beendet ' + nowHM() + (auto ? '. Pause auf 1 h ergänzt (Pflicht ab 6 h).' : '')); reload();
     });
     if ($('c-stop-travel')) $('c-stop-travel').onclick = () => safe(async () => {
       const patch = { id: running.id, end_time: nowHM(), travel_started: nowHM() };
       if (running.pause_started) { let q = toMin(nowHM()) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
       const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
-      await S.saveTime(patch); toast('Arbeit beendet, Abreise läuft' + (auto ? '. Pause auf 30 min ergänzt.' : '')); reload();
+      await S.saveTime(patch); toast('Arbeit beendet, Abreise läuft' + (auto ? '. Pause auf 1 h ergänzt.' : '')); reload();
     });
 
     // Formular
@@ -1337,7 +1418,10 @@
       setKind(e.kind || 'arbeit');
       $('t-id').value = e.id || ''; $('t-date').value = e.work_date; $('t-dateto').value = ''; $('t-dateto').disabled = !!e.id;
       $('t-start').value = e.start_time || ''; $('t-end').value = e.end_time || '';
-      $('t-pause').value = e.pause_min ?? 0; $('t-travel').value = e.travel_min ?? 0; $('t-tower').innerHTML = towerOpts(e.tower_id || '');
+      $('t-pause').value = e.pause_min ?? 0; $('t-tower').innerHTML = towerOpts(e.tower_id || '');
+      $('t-travelstart').value = e.travel_start || ''; $('t-home').value = e.home_time || ''; $('t-travelold').value = e.travel_min ?? 0;
+      $('t-pfrom').value = e.pause_from || ''; $('t-pto').value = e.pause_to || '';
+      $('t-bin').value = e.border_in || ''; $('t-bout').value = e.border_out || '';
       $('t-loc').value = e.location || ''; $('t-night').checked = !!e.overnight; $('t-note').value = e.note || '';
       document.querySelectorAll('input[name="t-act"]').forEach(r => { r.checked = r.value === e.activity; });
       $('t-hours').value = e.hours ?? dailySoll(person) / 60;
@@ -1345,9 +1429,39 @@
       $('t-km').value = e.km || 0; $('t-veh').value = e.vehicle || 'firma'; $('t-cc').value = e.to_country || 'AT'; $('t-trip').checked = !!e.trip;
       document.querySelectorAll('[data-al]').forEach(c => { const v = (e.allowances || {})[c.dataset.al]; c.checked = v != null; const hEl = document.querySelector(`[data-alh="${c.dataset.al}"]`); if (hEl) hEl.value = v ?? ''; });
       $('t-title').textContent = e.id ? 'Eintrag ändern' : 'Zeit nachtragen'; $('t-cancel').hidden = !e.id;
+      ablaufZeigen();
       f.classList.add('editing'); f.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
+    // Tagesablauf mitrechnen: Pause aus Von/Bis, Summen anzeigen, Grenzfelder nur bei Auslandseinsatz
+    function ablaufZeigen() {
+      if (!f || !$('t-summe')) return;
+      const pf = $('t-pfrom').value, pt = $('t-pto').value;
+      if (pf && pt) $('t-pause').value = diffMin(pf, pt);
+      const e = { kind: 'arbeit', travel_start: $('t-travelstart').value, start_time: $('t-start').value,
+        end_time: $('t-end').value, home_time: $('t-home').value, pause_min: +$('t-pause').value || 0,
+        pause_from: pf, pause_to: pt };
+      const arbeit = e.start_time && e.end_time ? Math.max(0, spanMin(e) - e.pause_min) : 0;
+      const teile = [];
+      if (hinMin(e)) teile.push('Anreise ' + hm(hinMin(e)));
+      if (arbeit) teile.push('<b>Arbeit ' + hm(arbeit) + '</b>');
+      if (e.pause_min) teile.push('Pause ' + e.pause_min + ' min');
+      if (rueckMin(e)) teile.push('Abreise ' + hm(rueckMin(e)));
+      const fehlt = pauseFehlt(e);
+      $('t-summe').innerHTML = (teile.length ? teile.join(' · ') : '<span class="muted">Zeiten eintragen</span>')
+        + (fehlt ? '<div class="pauseWarn">⚠ Über 6 h Arbeit: 1 h Mittagspause ist Pflicht. <button type="button" class="ghost small" id="t-fixpause">Auf 60 min setzen</button></div>' : '');
+      if ($('t-fixpause')) $('t-fixpause').onclick = () => {
+        $('t-pause').value = PFLICHTPAUSE;
+        if ($('t-start').value && !pf) { $('t-pfrom').value = hhmm((toMin($('t-start').value) + 300) % 1440); $('t-pto').value = hhmm((toMin($('t-start').value) + 360) % 1440); }
+        ablaufZeigen();
+      };
+      const aus = $('t-cc').value && $('t-cc').value !== 'AT';
+      $('t-grenze').hidden = !aus; $('t-grenzeinfo').hidden = !aus;
+    }
     if (f) {
+      ['t-travelstart', 't-start', 't-pfrom', 't-pto', 't-end', 't-home', 't-pause', 't-cc'].forEach(id => {
+        const el = $(id); if (el) el.addEventListener('input', ablaufZeigen);
+      });
+      ablaufZeigen();
       f.addEventListener('focusin', () => f.classList.add('editing'));
       f.onsubmit = e => {
         e.preventDefault();
@@ -1364,8 +1478,13 @@
             toast(KINDS[k] + (dates.length > 1 ? ` für ${dates.length} Arbeitstage` : '') + (status === 'beantragt' ? ' beantragt. Ali muss noch genehmigen.' : ' gespeichert')); reload(); return;
           }
           const row = { ...base, kind: k, hours: null, work_date: date, start_time: $('t-start').value, end_time: $('t-end').value || null, pause_min: +$('t-pause').value || 0,
-            travel_min: +$('t-travel').value || 0, tower_id: $('t-tower').value || null, activity: actVal('t-act'), location: $('t-loc').value.trim(), overnight: $('t-night').checked, note: $('t-note').value.trim(),
+            travel_start: $('t-travelstart').value || null, home_time: $('t-home').value || null,
+            pause_from: $('t-pfrom').value || null, pause_to: $('t-pto').value || null,
+            border_in: $('t-bin').value || null, border_out: $('t-bout').value || null,
+            tower_id: $('t-tower').value || null, activity: actVal('t-act'), location: $('t-loc').value.trim(), overnight: $('t-night').checked, note: $('t-note').value.trim(),
             travel_started: null, from_place: $('t-from').value.trim(), to_place: $('t-to').value.trim(), to_country: $('t-cc').value || 'AT', km: Math.round(+$('t-km').value || 0), vehicle: $('t-veh').value, trip: $('t-trip').checked, allowances: {} };
+          // Fahrzeit kommt aus den Uhrzeiten. Ein alter Eintrag ohne Uhrzeiten behält seinen Wert.
+          row.travel_min = (row.travel_start || row.home_time) ? hinMin(row) + rueckMin(row) : (+$('t-travelold').value || 0);
           document.querySelectorAll('[data-al]:checked').forEach(c => { const hEl = document.querySelector(`[data-alh="${c.dataset.al}"]`); row.allowances[c.dataset.al] = hEl ? (+String(hEl.value).replace(',', '.') || Math.round(workMin({ ...row, kind: 'arbeit' }) / 30) / 2) : 1; });
           if (row.vehicle === 'privat' && row.km > 0 && (!row.from_place || !row.to_place)) { toast('Für Kilometergeld bitte Abfahrts- und Ankunftsort angeben (Fahrtenbuch).', true); return; }
           if (id) row.id = id;
@@ -1373,7 +1492,7 @@
           if (!row.end_time && row.work_date !== today()) { toast('Bitte eine Endzeit eintragen.', true); return; }
           row.status = 'genehmigt';
           const auto = autoPause(row); if (auto) row.pause_min = auto;
-          await S.saveTime(row); toast(auto ? 'Gespeichert. Pause auf 30 min ergänzt (Pflicht ab 6 h).' : 'Gespeichert'); reload();
+          await S.saveTime(row); toast(auto ? 'Gespeichert. Pause auf 1 h ergänzt (Pflicht ab 6 h).' : 'Gespeichert'); reload();
         });
       };
       $('t-cancel').onclick = () => reload();
@@ -1387,7 +1506,10 @@
         const a = await coordsOf($('t-from')), b = await coordsOf($('t-to')), r = await routeKm(a, b), k = $('t-return').checked ? 2 : 1;
         $('t-km').value = Math.round(r.km * k);
         if (b.cc && $('t-cc').querySelector(`option[value="${b.cc}"]`)) $('t-cc').value = b.cc;
-        if (!(+$('t-travel').value)) $('t-travel').value = Math.round(r.min * k / 5) * 5;
+        if (!$('t-travelstart').value && $('t-start').value && r.min) {
+          const ab = toMin($('t-start').value) - Math.round(r.min / 5) * 5;
+          $('t-travelstart').value = hhmm((ab + 1440) % 1440);
+        }
         if (r.km >= 25) $('t-trip').checked = true;
         $('t-routeinfo').textContent = `${dec(r.km, 0)} km, ca. ${hm(r.min)} h pro Strecke`;
       }).finally(() => { if ($('t-routeinfo').textContent === 'Berechne …') $('t-routeinfo').textContent = ''; });
