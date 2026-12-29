@@ -105,11 +105,45 @@
     </div></header>
     ${S.mode === 'demo' ? `<div class="demo wrap">Demo-Modus: Daten bleiben nur auf diesem Gerät. Für das Team Supabase einrichten (siehe Anleitung).</div>` : ''}`;
   }
+  // Symbole der unteren Leiste. Schlicht gehalten, damit sie auch klein erkennbar sind.
+  const NAVBILD = {
+    zeit: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.5l3.5 2"/></svg>',
+    tuerme: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21 12 3l3 18M7.6 12h8.8M6.7 16.5h10.6"/></svg>',
+    team: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><circle cx="17.5" cy="9.5" r="2.4"/><path d="M16 15.2c2.6-.3 4.5 1.5 4.5 4.3"/></svg>'
+  };
   function topnav(active) {
     const items = [['zeit', '#/', 'Meine Zeit'], ['tuerme', '#/baustellen', 'Baustellen']];
     if (S.user()?.isAdmin) items.push(['team', '#/team', 'Team']);
-    return `<nav class="tabs wrap mainnav">${items.map(([k, href, l]) => `<a href="${href}" aria-selected="${k === active}">${l}</a>`).join('')}</nav>`;
+    return `<nav class="mainnav" aria-label="Hauptbereiche">${items.map(([k, href, l]) =>
+      `<a href="${href}" aria-current="${k === active ? 'page' : 'false'}">${NAVBILD[k]}<span>${l}</span></a>`).join('')}</nav>`;
   }
+  // ---------- Auf den Startbildschirm legen ----------
+  // Läuft die App schon als eigene App, erscheint hier nichts.
+  const alsApp = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  let installEreignis = null;
+  window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installEreignis = ev; installHinweis(); });
+  function installHinweis() {
+    const box = document.getElementById('install');
+    if (!box) return;
+    let weg = false;
+    try { weg = localStorage.getItem('deliri-install-weg') === 'ja'; } catch (e) {}
+    if (alsApp() || weg) { box.hidden = true; return; }
+    const apple = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    box.innerHTML = apple
+      ? `<b>Deliri Crew als App einrichten</b><br>Unten in der Leiste auf das Teilen-Symbol tippen, dann auf „Zum Home-Bildschirm". Danach startest du sie wie jede andere App, ohne Adressleiste.
+         <div class="row"><button type="button" id="inst-weg">Verstanden</button></div>`
+      : installEreignis
+        ? `<b>Deliri Crew als App einrichten</b><br>Dann läuft sie im Vollbild, mit eigenem Symbol am Startbildschirm.
+           <div class="row"><button type="button" id="inst-los">App installieren</button><button type="button" id="inst-weg">Später</button></div>`
+        : `<b>Deliri Crew als App einrichten</b><br>Im Browsermenü oben rechts auf „App installieren" tippen. Danach startest du sie wie jede andere App.
+           <div class="row"><button type="button" id="inst-weg">Verstanden</button></div>`;
+    box.hidden = false;
+    const weglegen = () => { try { localStorage.setItem('deliri-install-weg', 'ja'); } catch (e) {} box.hidden = true; };
+    const w = document.getElementById('inst-weg'); if (w) w.onclick = weglegen;
+    const l = document.getElementById('inst-los');
+    if (l) l.onclick = async () => { if (!installEreignis) return; installEreignis.prompt(); await installEreignis.userChoice; installEreignis = null; box.hidden = true; };
+  }
+
   function bindLogout() { const b = document.getElementById('logout'); if (b) b.onclick = async () => { await S.signOut(); location.hash = '#/'; render(); }; }
 
   // ---------- Login ----------
@@ -1980,5 +2014,6 @@
   addEventListener('online', netzleiste);
   addEventListener('offline', netzleiste);
   netzleiste();
+  installHinweis();
   S.init(render).then(render);
 })();

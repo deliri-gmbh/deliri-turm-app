@@ -440,3 +440,31 @@ ul.tage{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .abmin{font-family:var(--f-mono);font-size:17px;font-weight:600;text-align:right}
 .ab-pause .abzeit,.ab-pause .abmin{opacity:.65}
 @media print{.abschnitte li{padding:2px 0}.ablaufsumme{display:none}}
+
+/* ---------- App-Modus: untere Leiste, Ränder am Gerät, kein Browsergefühl ---------- */
+body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
+button,.primary,.ghost,.crewchip,.mainnav a,summary,label.confirm{-webkit-user-select:none;user-select:none}
+input,textarea,select{-webkit-user-select:text;user-select:text}
+header.top{padding-top:calc(12px + env(safe-area-inset-top))}
+
+.mainnav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;
+  background:var(--paper);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -2px 12px rgba(0,0,0,.06)}
+.mainnav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  min-height:60px;padding:8px 4px 6px;font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;border:0}
+.mainnav a svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.mainnav a[aria-current="page"]{color:var(--navy)}
+.mainnav a[aria-current="page"] svg{stroke-width:2.3}
+.mainnav a[aria-current="page"]::before{content:"";position:absolute;top:0;width:44px;height:3px;border-radius:0 0 3px 3px;background:var(--yellow)}
+.mainnav a{position:relative}
+[data-theme="dark"] .mainnav a[aria-current="page"]{color:var(--yellow)}
+/* Platz, damit der letzte Inhalt nicht unter der Leiste verschwindet */
+main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+
+/* Hinweis, wie man die App auf den Startbildschirm legt. Nur im Browser sichtbar. */
+.installbox{margin:0;padding:14px 16px;background:var(--navy);color:#fff;font-size:15px;line-height:1.5}
+.installbox b{color:var(--yellow)}
+.installbox .row{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:10px}
+.installbox button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid rgba(255,255,255,.35);
+  background:transparent;color:#fff;font:inherit;font-weight:600}
+@media print{.mainnav{display:none!important}main{padding-bottom:0}.installbox{display:none}}
