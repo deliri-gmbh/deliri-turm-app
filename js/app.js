@@ -1119,20 +1119,16 @@
             <label class="fld only-work">Baustelle<select id="t-tower">${towerOpts('')}</select></label>
           </div>
           <div class="only-work"><span class="fldlabel">Welche Arbeit?</span>${actChips('t-act', '')}</div>
-          <fieldset class="crew only-work" id="t-ablauf"><legend>Tagesablauf</legend>
-            <div class="two">
-              <label class="fld">Abfahrt<input type="time" id="t-travelstart"></label>
-              <label class="fld">Arbeitsbeginn<input type="time" id="t-start" value="07:00"></label>
+          <fieldset class="ablauffeld only-work" id="t-ablauf"><legend>Tagesablauf</legend>
+            <label class="fld ab-s"><span class="abmark">Abfahrt</span><input type="time" id="t-travelstart"></label>
+            <label class="fld ab-s"><span class="abmark">Arbeitsbeginn</span><input type="time" id="t-start" value="07:00"></label>
+            <div class="ab-paar">
+              <label class="fld ab-s"><span class="abmark">Pause von</span><input type="time" id="t-pfrom"></label>
+              <label class="fld ab-s"><span class="abmark">bis</span><input type="time" id="t-pto"></label>
             </div>
-            <div class="two">
-              <label class="fld">Pause von<input type="time" id="t-pfrom"></label>
-              <label class="fld">Pause bis<input type="time" id="t-pto"></label>
-            </div>
-            <div class="two">
-              <label class="fld">Arbeitsende<input type="time" id="t-end" value="17:00"></label>
-              <label class="fld">Zurück daheim<input type="time" id="t-home"></label>
-            </div>
-            <label class="fld">Pause gesamt (min)<input type="number" id="t-pause" value="60" min="0" step="5" inputmode="numeric"></label>
+            <label class="fld ab-s"><span class="abmark">Arbeitsende</span><input type="time" id="t-end" value="17:00"></label>
+            <label class="fld ab-s"><span class="abmark">Zurück daheim</span><input type="time" id="t-home"></label>
+            <label class="fld ab-s"><span class="abmark">Pause gesamt (min)</span><input type="number" id="t-pause" value="60" min="0" step="5" inputmode="numeric"></label>
             <div id="t-summe" class="ablaufsumme" aria-live="polite"></div>
           </fieldset>
           <div class="two only-work">
@@ -1147,7 +1143,7 @@
             <div class="three">
               <label class="fld">Kilometer<input type="number" id="t-km" min="0" step="1" value="0" inputmode="numeric"></label>
               <label class="fld">Fahrzeug<select id="t-veh"><option value="firma">Firmenwagen</option><option value="privat">Privatauto (km-Geld)</option><option value="keins">Mitfahrer / kein Auto</option></select></label>
-              <label class="fld">Zielland<select id="t-cc"><option value="AT">Österreich</option>${cfg.countries.map(c => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select></label>
+              <label class="fld">Zielland<select id="t-cc">${(cfg.countries.some(c => c.code === 'AT') ? cfg.countries : [{ code: 'AT', name: 'Österreich' }, ...cfg.countries]).map(c => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select></label>
             </div>
             <div class="two" id="t-grenze" hidden>
               <label class="fld">Grenze hin<input type="time" id="t-bin"></label>

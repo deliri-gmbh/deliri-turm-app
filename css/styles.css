@@ -420,6 +420,13 @@ ul.tage{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .bigwrap.aktiv .bigbtn:not(.stop){box-shadow:0 6px 0 rgba(0,0,0,.35)}
 
 /* ---------- Tagesablauf: Anreise, Arbeit, Pause, Abreise ---------- */
+.ablauffeld{border:1px solid var(--line);border-radius:8px;padding:10px 12px 14px;margin:0;display:block;min-width:0}
+.ablauffeld legend{font-size:14px;font-weight:600;color:var(--muted);padding:0 4px}
+.ablauffeld .fld{display:block;margin-top:12px}
+.ablauffeld .fld:first-of-type{margin-top:4px}
+.abmark{display:block;font-size:15px;color:var(--muted);margin-bottom:4px}
+.ab-paar{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ab-paar .fld{margin-top:12px}
 .ablaufsumme{margin-top:14px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;font-size:17px;line-height:1.6}
 .ablaufsumme b{font-weight:700}
 .pauseWarn{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);color:var(--warn);font-size:15px}
