@@ -707,6 +707,12 @@
     let a = toMin(von), b = toMin(bis); if (b < a) b += 1440;
     return { von: a, bis: b };
   }
+  // Dauer der Dienstreise in Minuten. Ohne erfasste Reisezeiten zählt die alte Fahrzeit dazu.
+  const reiseDauer = e => {
+    const sp = reiseSpanne(e);
+    const basis = sp ? sp.bis - sp.von : spanMin(e);
+    return basis + ((e.travel_start || e.home_time) ? 0 : (+e.travel_min || 0));
+  };
   function travelCosts(cfg, entries) {
     const byDay = {};
     entries.filter(e => (e.kind || 'arbeit') === 'arbeit').forEach(e => (byDay[e.work_date] = byDay[e.work_date] || []).push(e));
@@ -726,7 +732,7 @@
         let mIn = 0, mAus = 0;
         trips.forEach(e => {
           const sp = reiseSpanne(e);
-          const dauer = sp ? sp.bis - sp.von : spanMin(e) + (+e.travel_min || 0);
+          const dauer = reiseDauer(e);
           if (!fr) { mIn += dauer; return; }
           if (!sp || !e.border_in) { mAus += dauer; return; }   // ohne Grenzzeit zählt der Tag als Auslandstag
           let bIn = toMin(e.border_in); if (bIn < sp.von) bIn += 1440;
@@ -880,6 +886,7 @@
       const travel = (hin || rueck) ? hin + rueck : timed.reduce((s, e) => s + (+e.travel_min || 0), 0), warn = [];
       if (timed.length) {
         if (work > 360 && pause < PFLICHTPAUSE) warn.push('Mittagspause unter 1 h bei über 6 h');
+        if (timed.some(e => e.trip && e.to_country && e.to_country !== 'AT' && !e.border_in)) warn.push('Grenzübertritt fehlt, Diäten geschätzt');
         if (work > lim.day_h * 60) warn.push(`Über ${lim.day_h} h am Tag`);
         if (new Date(d + 'T12:00').getDay() === 0) warn.push('Arbeit am Sonntag');
         if (holidayName(d)) warn.push('Arbeit am Feiertag');
@@ -1588,8 +1595,10 @@
     if ($('x-csv')) $('x-csv').onclick = () => {
       const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', h2 = m => (m / 60).toFixed(2).replace('.', ',');
       const al = cfg.allowances || [];
-      const lines = [['Mitarbeiter', 'Datum', 'Wochentag', 'Art', 'Beginn', 'Ende', 'Pause (min)', 'Fahrzeit (min)', 'Stunden', 'Baustelle / Ort', 'Arbeit', 'Abfahrtsort', 'Ankunftsort', 'Land', 'km', 'Fahrzeug', 'Dienstreise', 'Nächtigung', ...al.map(a => a.name + (a.unit === 'stunde' ? ' (h)' : ' (Tage)')), 'Notiz', 'Hinweise'].map(q).join(';')];
-      days.forEach(d => stats[d].list.forEach(e => lines.push([person.name, d.split('-').reverse().join('.'), wd(d), KINDS[e.kind || 'arbeit'], e.start_time || '', e.end_time || '', ABSENT(e.kind) ? '' : e.pause_min || 0, e.travel_min || 0,
+      const lines = [['Mitarbeiter', 'Datum', 'Wochentag', 'Art', 'Abfahrt', 'Beginn', 'Pause von', 'Pause bis', 'Ende', 'Daheim', 'Grenze hin', 'Grenze zurück', 'Pause (min)', 'Anreise (min)', 'Abreise (min)', 'Arbeitszeit (h)', 'Stunden', 'Baustelle / Ort', 'Arbeit', 'Abfahrtsort', 'Ankunftsort', 'Land', 'km', 'Fahrzeug', 'Dienstreise', 'Nächtigung', ...al.map(a => a.name + (a.unit === 'stunde' ? ' (h)' : ' (Tage)')), 'Notiz', 'Hinweise'].map(q).join(';')];
+      days.forEach(d => stats[d].list.forEach(e => lines.push([person.name, d.split('-').reverse().join('.'), wd(d), KINDS[e.kind || 'arbeit'],
+        e.travel_start || '', e.start_time || '', e.pause_from || '', e.pause_to || '', e.end_time || '', e.home_time || '', e.border_in || '', e.border_out || '',
+        ABSENT(e.kind) ? '' : e.pause_min || 0, ABSENT(e.kind) ? '' : hinMin(e) || '', ABSENT(e.kind) ? '' : rueckMin(e) || '', ABSENT(e.kind) ? '' : h2(workMin(e)),
         h2(istMin(e)), e.tower_id ? tName(e.tower_id) : e.location, ACTIVITIES[e.activity] || '', e.from_place || '', e.to_place || '', e.to_country || '', e.km || '', ABSENT(e.kind) ? '' : ({ firma: 'Firmenwagen', privat: 'Privatauto', keins: 'Mitfahrer' }[e.vehicle] || ''),
         e.trip ? 'ja' : '', e.overnight ? 'ja' : '', ...al.map(a => (e.allowances || {})[a.id] != null ? String((e.allowances || {})[a.id]).replace('.', ',') : ''), e.note, stats[d].warn.join(', ')].map(q).join(';'))));
       lines.push('');
