@@ -5,6 +5,26 @@
   const cfg = window.APP_CONFIG || {};
   const useSupabase = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase);
 
+  // ---------------- Zeiten auf eine Viertelstunde runden ----------------
+  // Arbeitszeiten werden nur in Viertelstunden geführt. Kaufmännisch gerundet,
+  // also zur nächsten Viertelstunde in beide Richtungen: 07:07 wird 07:00, 07:08 wird 07:15.
+  const ZEITFELDER = ['start_time', 'end_time', 'travel_start', 'home_time', 'pause_from', 'pause_to', 'border_in', 'border_out', 'pause_started', 'travel_started'];
+  function viertel(t) {
+    if (!t || typeof t !== 'string') return t;
+    const m = /^(\d{1,2}):(\d{2})/.exec(t);
+    if (!m) return t;
+    const min = (+m[1]) * 60 + (+m[2]);
+    const r = (Math.round(min / 15) * 15) % 1440;
+    return String(Math.floor(r / 60)).padStart(2, '0') + ':' + String(r % 60).padStart(2, '0');
+  }
+  window.aufViertel = viertel;
+  function zeitenRunden(e) {
+    const o = { ...e };
+    ZEITFELDER.forEach(k => { if (o[k]) o[k] = viertel(o[k]); });
+    if (o.pause_min != null) o.pause_min = Math.round((+o.pause_min || 0) / 15) * 15;
+    return o;
+  }
+
   // ---------------- Supabase ----------------
   function supabaseStore() {
     const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
@@ -58,7 +78,7 @@
       },
       async openTime(profileId) { return ok(await sb.from('time_entries').select('*').eq('profile_id', profileId).eq('kind', 'arbeit').or('end_time.is.null,travel_started.not.is.null').order('work_date')); },
       async saveTime(e) {
-        const { id, ...row } = e;
+        const { id, ...row } = zeitenRunden(e);
         if (id) return ok(await sb.from('time_entries').update(row).eq('id', id).select().single());
         return ok(await sb.from('time_entries').insert(row).select().single());
       },
@@ -184,7 +204,8 @@
       },
       async listTime(f) { return db.time.filter(t => t.work_date >= f.from && t.work_date <= f.to && (!f.profileId || t.profile_id === f.profileId)).sort((a, b) => (a.work_date + a.start_time).localeCompare(b.work_date + b.start_time)); },
       async openTime(pid) { return db.time.filter(t => t.profile_id === pid && (t.kind || 'arbeit') === 'arbeit' && (!t.end_time || t.travel_started)); },
-      async saveTime(e) {
+      async saveTime(eRoh) {
+        const e = zeitenRunden(eRoh);
         if (e.id) { const x = db.time.find(t => t.id === e.id); const o = { ...x }; Object.assign(x, e, { updated_at: now() }); logT('update', o, { ...x }); save(); return x; }
         const x = { kind: 'arbeit', pause_min: 0, travel_min: 0, overnight: false, note: '', location: '', ...e, id: uid(), created_at: now(), updated_at: now() }; db.time.push(x); logT('insert', null, { ...x }); save(); return x;
       },

@@ -475,8 +475,8 @@
           <div class="row between"><span class="muted small">eingetragen von ${esc(w.created_by_name)}</span><button type="button" class="ghost small" data-delw="${w.id}">Löschen</button></div></li>`; }).join('')}</ul>` : ''}
         <form id="f-work" class="subform">
           <div class="three">
-            <label class="fld">Von<input type="time" id="w-start" value="07:00" required></label>
-            <label class="fld">Bis<input type="time" id="w-end" value="17:00" required></label>
+            <label class="fld">Von<input type="time" step="900" id="w-start" value="07:00" required></label>
+            <label class="fld">Bis<input type="time" step="900" id="w-end" value="17:00" required></label>
             <label class="fld">Pause (min)<input type="number" id="w-pause" value="30" min="0" step="5" inputmode="numeric"></label>
           </div>
           <fieldset class="crew"><legend>Wer war dabei?</legend>
@@ -501,8 +501,8 @@
           <label class="fld">Was wurde gemacht?<input id="r-desc" required placeholder="z.B. Kabelrinne C03 versetzt, Stillstand Wind, Wartezeit Kran"></label>
           <label class="fld">Angeordnet von<input id="r-by" placeholder="Name, Firma (z.B. Polier Max Bögl)"></label>
           <div class="three">
-            <label class="fld">Von<input type="time" id="r-start" required></label>
-            <label class="fld">Bis<input type="time" id="r-end" required></label>
+            <label class="fld">Von<input type="time" step="900" id="r-start" required></label>
+            <label class="fld">Bis<input type="time" step="900" id="r-end" required></label>
             <label class="fld">Personen<input type="number" id="r-pers" value="2" min="1" required inputmode="numeric"></label>
           </div>
           <label class="fld">Material (optional)<input id="r-mat" placeholder="z.B. 4× Spreizanker M12"></label>
@@ -698,6 +698,9 @@
   const countryName = (cfg, cc) => cfg.countries.find(c => c.code === (cc || 'AT'))?.name || cc;
   // Spanne Beginn bis Ende inkl. Pausen
   const spanMin = e => { if (!e.start_time || !e.end_time) return 0; let d = toMin(e.end_time) - toMin(e.start_time); if (d < 0) d += 1440; return d; };
+  // Minuten seit einer Uhrzeit. Weil Zeiten auf die Viertelstunde gerundet werden, kann der
+  // Beginn bis zu sieben Minuten in der Zukunft liegen. Das zählt als null, nicht als ganzer Tag.
+  const seit = (von, bis) => { let d = toMin(bis || nowHM()) - toMin(von); if (d < 0) d = d >= -20 ? 0 : d + 1440; return d; };
   // Taggeld: je angefangene Stunde der Stundensatz, ab der Mindestdauer, höchstens die Höchststunden je Tag
   const dietFor = (cfg, min, rateH) => min > 0 && min / 60 >= (+cfg.diet_min_hours || 0) ? Math.min(Math.ceil(min / 60), +cfg.diet_max_hours || 12) * rateH : 0;
   // Dauer der Dienstreise: von der Abfahrt bis zur Rückkehr, sonst von Arbeitsbeginn bis Arbeitsende
@@ -824,9 +827,9 @@
     if (ABSENT(e.kind)) return 0;
     if (!e.start_time) return 0;
     const end = e.end_time || (e.work_date === today() ? nowHM() : e.start_time);
-    let d = toMin(end) - toMin(e.start_time); if (d < 0) d += 1440;
+    let d = seit(e.start_time, end);
     let p = +e.pause_min || 0;
-    if (e.pause_started && !e.end_time) { let q = toMin(nowHM()) - toMin(e.pause_started); if (q < 0) q += 1440; p += q; }
+    if (e.pause_started && !e.end_time) p += seit(e.pause_started);
     return Math.max(0, d - p);
   }
   // Ist-Minuten für den Gleitzeitsaldo: Arbeit + Fahrzeit, Urlaub/Krankenstand mit Stunden gutgeschrieben, ZA = 0
@@ -837,6 +840,9 @@
   const actChips = (id, sel) => `<div class="actpick" role="group" aria-label="Welche Arbeit">` +
     Object.entries(ACTIVITIES).map(([k, l]) => `<label class="crewchip"><input type="radio" name="${id}" value="${k}" ${sel === k ? 'checked' : ''}><span>${l}</span></label>`).join('') +
     `</div>`;
+
+  // Dieselbe Viertelstundenrundung wie beim Speichern, für Meldungen und Vorschauen
+  const viertelHM = t => (window.aufViertel ? window.aufViertel(t) : t);
 
   // ---------- Tagesablauf in Abschnitten ----------
   // Anreise = travel_start bis start_time, Arbeit = start_time bis end_time, Abreise = end_time bis home_time
@@ -865,7 +871,7 @@
 
   // Stempeluhr-Zustand: Anreise, Arbeit oder Abreise
   const clockState = e => e.travel_started && !e.start_time ? 'anreise' : e.travel_started && e.end_time ? 'abreise' : 'arbeit';
-  const travelSoFar = e => { if (!e.travel_started) return 0; let q = toMin(nowHM()) - toMin(e.travel_started); if (q < 0 || e.work_date !== today() && clockState(e) === 'anreise') q += 1440; return q; };
+  const travelSoFar = e => { if (!e.travel_started) return 0; let q = seit(e.travel_started); if (e.work_date !== today() && clockState(e) === 'anreise') q += 1440; return q; };
   // Pflichtpause: ab mehr als 6 h Arbeit eine Stunde Mittagspause (Firmenregel, strenger als die 30 min des AZG)
   const PFLICHTPAUSE = 60;
   const pausePflicht = e => !ABSENT(e.kind) && e.start_time && e.end_time && spanMin(e) - (+e.pause_min || 0) > 360;
@@ -1037,7 +1043,7 @@
             if (old) {
               if (clockState(running) === 'arbeit') return `<div class="bigwrap">
                 <div class="eyebrow bad">Noch nicht beendet</div>
-                <label class="fld sitepick bigfld">Wann hast du am ${fmtDay(running.work_date)} aufgehört?<input type="time" id="c-oldend" step="300"></label>
+                <label class="fld sitepick bigfld">Wann hast du am ${fmtDay(running.work_date)} aufgehört?<input type="time" step="900" id="c-oldend" step="300"></label>
                 ${big('c-endold', 'stop', 'Tag abschließen', 'Endzeit eintragen')}
                 <div class="clocknote">Arbeit läuft seit ${esc(running.start_time)}. Sobald der Tag abgeschlossen ist, kannst du heute wieder starten.</div>
                 ${pick}
@@ -1120,14 +1126,14 @@
           </div>
           <div class="only-work"><span class="fldlabel">Welche Arbeit?</span>${actChips('t-act', '')}</div>
           <fieldset class="ablauffeld only-work" id="t-ablauf"><legend>Tagesablauf</legend>
-            <label class="fld ab-s"><span class="abmark">Abfahrt</span><input type="time" id="t-travelstart"></label>
-            <label class="fld ab-s"><span class="abmark">Arbeitsbeginn</span><input type="time" id="t-start" value="07:00"></label>
+            <label class="fld ab-s"><span class="abmark">Abfahrt</span><input type="time" step="900" id="t-travelstart"></label>
+            <label class="fld ab-s"><span class="abmark">Arbeitsbeginn</span><input type="time" step="900" id="t-start" value="07:00"></label>
             <div class="ab-paar">
-              <label class="fld ab-s"><span class="abmark">Pause von</span><input type="time" id="t-pfrom"></label>
-              <label class="fld ab-s"><span class="abmark">bis</span><input type="time" id="t-pto"></label>
+              <label class="fld ab-s"><span class="abmark">Pause von</span><input type="time" step="900" id="t-pfrom"></label>
+              <label class="fld ab-s"><span class="abmark">bis</span><input type="time" step="900" id="t-pto"></label>
             </div>
-            <label class="fld ab-s"><span class="abmark">Arbeitsende</span><input type="time" id="t-end" value="17:00"></label>
-            <label class="fld ab-s"><span class="abmark">Zurück daheim</span><input type="time" id="t-home"></label>
+            <label class="fld ab-s"><span class="abmark">Arbeitsende</span><input type="time" step="900" id="t-end" value="17:00"></label>
+            <label class="fld ab-s"><span class="abmark">Zurück daheim</span><input type="time" step="900" id="t-home"></label>
             <label class="fld ab-s"><span class="abmark">Pause gesamt (min)</span><input type="number" id="t-pause" value="60" min="0" step="5" inputmode="numeric"></label>
             <div id="t-summe" class="ablaufsumme" aria-live="polite"></div>
           </fieldset>
@@ -1146,8 +1152,8 @@
               <label class="fld">Zielland<select id="t-cc">${(cfg.countries.some(c => c.code === 'AT') ? cfg.countries : [{ code: 'AT', name: 'Österreich' }, ...cfg.countries]).map(c => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select></label>
             </div>
             <div class="two" id="t-grenze" hidden>
-              <label class="fld">Grenze hin<input type="time" id="t-bin"></label>
-              <label class="fld">Grenze zurück<input type="time" id="t-bout"></label>
+              <label class="fld">Grenze hin<input type="time" step="900" id="t-bin"></label>
+              <label class="fld">Grenze zurück<input type="time" step="900" id="t-bout"></label>
             </div>
             <p class="muted small" id="t-grenzeinfo" hidden>Ab dem Grenzübertritt gilt der Auslandssatz, nach der Rückfahrt wieder der Inlandssatz.</p>
             <label class="confirm"><input type="checkbox" id="t-trip"> Dienstreise, Diäten berechnen</label>
@@ -1386,7 +1392,7 @@
       const v = $('c-oldend') ? $('c-oldend').value : '';
       if (!v) { toast('Trage zuerst ein, wann du aufgehört hast.'); if ($('c-oldend')) $('c-oldend').focus(); return; }
       const patch = { id: running.id, end_time: v };
-      if (running.pause_started) { let q = toMin(v) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
+      if (running.pause_started) { patch.pause_min = (+running.pause_min || 0) + seit(running.pause_started, v); patch.pause_started = null; }
       const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
       await S.saveTime(patch);
       toast(fmtDay(running.work_date) + ' abgeschlossen, Ende ' + v + (auto ? '. Pause auf 1 h ergänzt (Pflicht ab 6 h).' : '.'));
@@ -1394,18 +1400,18 @@
     });
     if ($('c-pause')) $('c-pause').onclick = () => safe(async () => { await S.saveTime({ id: running.id, pause_started: nowHM() }); reload(); });
     if ($('c-pause-end')) $('c-pause-end').onclick = () => safe(async () => {
-      let q = toMin(nowHM()) - toMin(running.pause_started); if (q < 0) q += 1440;
+      const q = seit(running.pause_started);
       await S.saveTime({ id: running.id, pause_started: null, pause_min: (+running.pause_min || 0) + q }); reload();
     });
     if ($('c-stop')) $('c-stop').onclick = () => safe(async () => {
       const patch = { id: running.id, end_time: nowHM() };
-      if (running.pause_started) { let q = toMin(nowHM()) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
+      if (running.pause_started) { patch.pause_min = (+running.pause_min || 0) + seit(running.pause_started); patch.pause_started = null; }
       const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
-      await S.saveTime(patch); toast('Arbeit beendet ' + nowHM() + (auto ? '. Pause auf 1 h ergänzt (Pflicht ab 6 h).' : '')); reload();
+      await S.saveTime(patch); toast('Arbeit beendet ' + viertelHM(nowHM()) + (auto ? '. Pause auf 1 h ergänzt (Pflicht ab 6 h).' : '')); reload();
     });
     if ($('c-stop-travel')) $('c-stop-travel').onclick = () => safe(async () => {
       const patch = { id: running.id, end_time: nowHM(), travel_started: nowHM() };
-      if (running.pause_started) { let q = toMin(nowHM()) - toMin(running.pause_started); if (q < 0) q += 1440; patch.pause_min = (+running.pause_min || 0) + q; patch.pause_started = null; }
+      if (running.pause_started) { patch.pause_min = (+running.pause_min || 0) + seit(running.pause_started); patch.pause_started = null; }
       const auto = autoPause({ ...running, ...patch }); if (auto) patch.pause_min = auto;
       await S.saveTime(patch); toast('Arbeit beendet, Abreise läuft' + (auto ? '. Pause auf 1 h ergänzt.' : '')); reload();
     });
@@ -1546,8 +1552,8 @@
       const felder = `<div class="quickwrap">
         <div class="quickfields">
           <label class="fld small">Anreise (h)<input type="number" step="0.25" min="0" id="q-travel" value="${dec((+e.travel_min || 0) / 60, 2)}"></label>
-          <label class="fld small">Arbeit von<input type="time" id="q-start" value="${esc(e.start_time || '')}"></label>
-          <label class="fld small">bis<input type="time" id="q-end" value="${esc(e.end_time || '')}"></label>
+          <label class="fld small">Arbeit von<input type="time" step="900" id="q-start" value="${esc(e.start_time || '')}"></label>
+          <label class="fld small">bis<input type="time" step="900" id="q-end" value="${esc(e.end_time || '')}"></label>
           <label class="fld small">Pause (min)<input type="number" step="5" min="0" id="q-pause" value="${+e.pause_min || 0}"></label>
         </div>
         <div class="quickfoot">
@@ -1621,7 +1627,7 @@
   }
 
   const surRow = r => `<tr data-id="${esc(r.id || '')}"><td><input class="sn" value="${esc(r.name)}"></td><td><input class="sp" type="number" step="1" value="${r.pct}" style="width:64px"></td>
-    <td><input class="sf" type="time" value="${esc(r.from)}"></td><td><input class="st" type="time" value="${esc(r.to === '24:00' ? '00:00' : r.to)}"></td>
+    <td><input class="sf" type="time" step="900" value="${esc(r.from)}"></td><td><input class="st" type="time" step="900" value="${esc(r.to === '24:00' ? '00:00' : r.to)}"></td>
     <td class="nowrap">${WDAYS.map((w, i) => `<label class="daybox"><input type="checkbox" class="sd" value="${i}" ${r.days.includes(i) ? 'checked' : ''}><span>${w === 'Feiertag' ? 'Ft' : w}</span></label>`).join('')}</td>
     <td><button type="button" class="ghost small rm">×</button></td></tr>`;
 
