@@ -1438,17 +1438,19 @@
       $('t-km').value = e.km || 0; $('t-veh').value = e.vehicle || 'firma'; $('t-cc').value = e.to_country || 'AT'; $('t-trip').checked = !!e.trip;
       document.querySelectorAll('[data-al]').forEach(c => { const v = (e.allowances || {})[c.dataset.al]; c.checked = v != null; const hEl = document.querySelector(`[data-alh="${c.dataset.al}"]`); if (hEl) hEl.value = v ?? ''; });
       $('t-title').textContent = e.id ? 'Eintrag ändern' : 'Zeit nachtragen'; $('t-cancel').hidden = !e.id;
-      ablaufZeigen();
+      einrasten(); ablaufZeigen();
       f.classList.add('editing'); f.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     // Tagesablauf mitrechnen: Pause aus Von/Bis, Summen anzeigen, Grenzfelder nur bei Auslandseinsatz
+    const ZEITIDS = ['t-travelstart', 't-start', 't-pfrom', 't-pto', 't-end', 't-home', 't-bin', 't-bout'];
+    const einrasten = () => ZEITIDS.forEach(id => { const el = $(id); if (el && el.value) el.value = viertelHM(el.value); });
     function ablaufZeigen() {
       if (!f || !$('t-summe')) return;
-      const pf = $('t-pfrom').value, pt = $('t-pto').value;
+      const pf = viertelHM($('t-pfrom').value), pt = viertelHM($('t-pto').value);
       if (pf && pt) $('t-pause').value = diffMin(pf, pt);
-      const e = { kind: 'arbeit', travel_start: $('t-travelstart').value, start_time: $('t-start').value,
-        end_time: $('t-end').value, home_time: $('t-home').value, pause_min: +$('t-pause').value || 0,
-        pause_from: pf, pause_to: pt };
+      const e = { kind: 'arbeit', travel_start: viertelHM($('t-travelstart').value), start_time: viertelHM($('t-start').value),
+        end_time: viertelHM($('t-end').value), home_time: viertelHM($('t-home').value),
+        pause_min: Math.round((+$('t-pause').value || 0) / 15) * 15, pause_from: pf, pause_to: pt };
       const arbeit = e.start_time && e.end_time ? Math.max(0, spanMin(e) - e.pause_min) : 0;
       const teile = [];
       if (hinMin(e)) teile.push('Anreise ' + hm(hinMin(e)));
@@ -1467,13 +1469,18 @@
       $('t-grenze').hidden = !aus; $('t-grenzeinfo').hidden = !aus;
     }
     if (f) {
-      ['t-travelstart', 't-start', 't-pfrom', 't-pto', 't-end', 't-home', 't-pause', 't-cc'].forEach(id => {
-        const el = $(id); if (el) el.addEventListener('input', ablaufZeigen);
+      [...ZEITIDS, 't-pause', 't-cc'].forEach(id => {
+        const el = $(id); if (!el) return;
+        el.addEventListener('input', ablaufZeigen);
+        el.addEventListener('change', () => { einrasten(); ablaufZeigen(); });
+        // Statt der Browsermeldung über Viertelstunden den Wert still einrasten lassen
+        el.addEventListener('invalid', ev => { ev.preventDefault(); einrasten(); ablaufZeigen(); el.focus(); });
       });
-      ablaufZeigen();
+      einrasten(); ablaufZeigen();
       f.addEventListener('focusin', () => f.classList.add('editing'));
       f.onsubmit = e => {
         e.preventDefault();
+        einrasten();
         safe(async () => {
           const k = kindNow(), id = $('t-id').value, date = $('t-date').value;
           if (ABSENT(k)) {
